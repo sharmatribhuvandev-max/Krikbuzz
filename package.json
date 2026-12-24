@@ -1,0 +1,13 @@
+{
+  "name": "krikbuzz",
+  "private": true,
+  "workspaces": [
+    "server"
+  ],
+  "scripts": {
+    "dev": "npm run dev -w server",
+    "test": "npm test -w server",
+    "db:up": "docker compose up -d postgres redis",
+    "db:migrate": "npm run migrate -w server"
+  }
+}
