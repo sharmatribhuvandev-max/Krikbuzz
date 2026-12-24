@@ -3,6 +3,7 @@ import { createApp } from './app.js';
 import { config } from './config.js';
 import { migrate } from './db/migrate.js';
 import { pool } from './db/pool.js';
+import { SimulationRunner } from './sim/simulator.js';
 
 async function main() {
   const ran = await migrate();
@@ -13,7 +14,11 @@ async function main() {
     console.log(`Krikbuzz API listening on :${config.port}`);
   });
 
-  const shutdown = () => {
+  const simulator = new SimulationRunner();
+  if (config.simulatorEnabled) simulator.start();
+
+  const shutdown = async () => {
+    await simulator.stop();
     server.close(() => pool.end().finally(() => process.exit(0)));
   };
   process.on('SIGINT', shutdown);

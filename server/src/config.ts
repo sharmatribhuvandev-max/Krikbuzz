@@ -13,4 +13,6 @@ export const config = {
     .map((e) => e.trim().toLowerCase())
     .filter(Boolean),
   groqApiKey: process.env.GROQ_API_KEY || undefined,
+  // Set SIMULATOR=off on instances that should never bowl.
+  simulatorEnabled: process.env.SIMULATOR !== 'off',
 };

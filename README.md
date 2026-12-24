@@ -29,6 +29,15 @@ npm test
 | GET | `/api/matches` | `{ matches: [{ id, title, teamA, teamB, status, oversPerInnings, scoreboard }] }` |
 | GET | `/api/matches/:id` | `{ match, scoreboard }` |
 | GET | `/api/matches/:id/balls?since=<seq>` | `{ balls: [...] }`: every ball with `seq > since`, in order (optional `limit`) |
+| POST | `/api/matches/:id/simulate` | **Admin only.** `{ action: "step" \| "start" \| "pause", intervalMs? }` → `{ simulation, ball? }` |
+
+## Ball simulator
+The `demo` match is always live: a fictional 5-over-a-side game, one ball every 2.2 s, looping forever (each loop is a new `game`).
+- **No in-memory state.** Each ball is chosen by replaying the current game's stored balls (`server/src/sim/engine.ts`) inside a transaction that holds a per-match advisory lock. A restart, a second instance, or an admin `step` racing the loop can't double-bowl or diverge.
+- **One bowler across instances.** `SimulationRunner` bowls only while it holds a Postgres session advisory lock. Other instances retry every second, so if the leader dies its lock goes with its connection and another instance takes over.
+- **Settings in the database.** `sim_running` and `sim_interval_ms` live on the match row, so `start`/`pause` from any instance applies everywhere.
+- A ball is published to subscribers only after its transaction commits.
+- Cricket rules covered: legal-ball overs, wides/no-balls re-bowled, strike rotation on odd runs and at the end of each over, the five-bowler rotation (no consecutive overs), the innings ending at 10 wickets, the over limit or a completed chase.
 
 ## Data model and scoring
 - Every delivery is one row in `balls`, keyed by `(match_id, seq)`. `seq` comes from a per-match counter bumped in the same transaction as the insert, so it is strictly increasing and gap-free even with concurrent writers. That makes "give me everything after seq N" a single indexed range scan.

@@ -1,4 +1,8 @@
+import type pg from 'pg';
 import { pool } from '../db/pool.js';
+
+/** A pool or a checked-out client inside a transaction. */
+export type Db = pg.Pool | pg.PoolClient;
 import type { Ball, ExtraType, MatchInfo } from '../cricket/types.js';
 
 interface MatchRow {
@@ -65,8 +69,8 @@ export async function listMatches(): Promise<MatchInfo[]> {
   return rows.map(toMatch);
 }
 
-export async function getMatch(id: string): Promise<MatchInfo | null> {
-  const { rows } = await pool.query<MatchRow>(`SELECT ${MATCH_COLS} FROM matches WHERE id = $1`, [id]);
+export async function getMatch(id: string, db: Db = pool): Promise<MatchInfo | null> {
+  const { rows } = await db.query<MatchRow>(`SELECT ${MATCH_COLS} FROM matches WHERE id = $1`, [id]);
   return rows[0] ? toMatch(rows[0]) : null;
 }
 
@@ -81,8 +85,8 @@ export async function ballsSince(matchId: string, since: number, limit?: number)
 }
 
 /** All balls of the match's latest game, oldest first. */
-export async function currentGameBalls(matchId: string): Promise<Ball[]> {
-  const { rows } = await pool.query<BallRow>(
+export async function currentGameBalls(matchId: string, db: Db = pool): Promise<Ball[]> {
+  const { rows } = await db.query<BallRow>(
     `SELECT ${BALL_COLS} FROM balls
      WHERE match_id = $1
        AND game = (SELECT COALESCE(MAX(game), 1) FROM balls WHERE match_id = $1)
@@ -95,46 +99,94 @@ export async function currentGameBalls(matchId: string): Promise<Ball[]> {
 export type NewBall = Omit<Ball, 'seq' | 'createdAt' | 'commentary'> & { commentary?: string | null };
 
 /**
- * Stores a delivery with the next seq for its match. The counter is bumped in the same
- * transaction with a row-level UPDATE, so concurrent writers get distinct, gap-free seqs.
+ * Stores a delivery with the next seq for its match, on a client that is already inside
+ * a transaction. The counter is bumped with a row-level UPDATE, so concurrent writers
+ * get distinct, gap-free seqs.
  */
-export async function insertBall(matchId: string, ball: NewBall): Promise<Ball> {
+export async function insertBallTx(client: pg.PoolClient, matchId: string, ball: NewBall): Promise<Ball> {
+  const counter = await client.query<{ last_seq: number }>(
+    'UPDATE matches SET last_seq = last_seq + 1 WHERE id = $1 RETURNING last_seq',
+    [matchId],
+  );
+  if (!counter.rows[0]) throw new Error(`Unknown match ${matchId}`);
+  const { rows } = await client.query<BallRow>(
+    `INSERT INTO balls (match_id, seq, game, innings, over, ball_in_over, batter, bowler,
+                        runs_bat, extras, extra_type, is_wicket, wicket_kind, commentary)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+     RETURNING ${BALL_COLS}`,
+    [
+      matchId,
+      counter.rows[0].last_seq,
+      ball.game,
+      ball.innings,
+      ball.over,
+      ball.ballInOver,
+      ball.batter,
+      ball.bowler,
+      ball.runsBat,
+      ball.extras,
+      ball.extraType,
+      ball.isWicket,
+      ball.wicketKind,
+      ball.commentary ?? null,
+    ],
+  );
+  return toBall(rows[0]);
+}
+
+/** Runs fn in a transaction on its own client. */
+export async function withTransaction<T>(fn: (client: pg.PoolClient) => Promise<T>): Promise<T> {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
-    const counter = await client.query<{ last_seq: number }>(
-      'UPDATE matches SET last_seq = last_seq + 1 WHERE id = $1 RETURNING last_seq',
-      [matchId],
-    );
-    if (!counter.rows[0]) throw new Error(`Unknown match ${matchId}`);
-    const { rows } = await client.query<BallRow>(
-      `INSERT INTO balls (match_id, seq, game, innings, over, ball_in_over, batter, bowler,
-                          runs_bat, extras, extra_type, is_wicket, wicket_kind, commentary)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
-       RETURNING ${BALL_COLS}`,
-      [
-        matchId,
-        counter.rows[0].last_seq,
-        ball.game,
-        ball.innings,
-        ball.over,
-        ball.ballInOver,
-        ball.batter,
-        ball.bowler,
-        ball.runsBat,
-        ball.extras,
-        ball.extraType,
-        ball.isWicket,
-        ball.wicketKind,
-        ball.commentary ?? null,
-      ],
-    );
+    const result = await fn(client);
     await client.query('COMMIT');
-    return toBall(rows[0]);
+    return result;
   } catch (err) {
     await client.query('ROLLBACK');
     throw err;
   } finally {
     client.release();
   }
+}
+
+export const insertBall = (matchId: string, ball: NewBall) =>
+  withTransaction((client) => insertBallTx(client, matchId, ball));
+
+export interface SimSettings {
+  running: boolean;
+  intervalMs: number;
+}
+
+export async function getSimSettings(matchId: string): Promise<SimSettings | null> {
+  const { rows } = await pool.query<{ sim_running: boolean; sim_interval_ms: number }>(
+    'SELECT sim_running, sim_interval_ms FROM matches WHERE id = $1',
+    [matchId],
+  );
+  return rows[0] ? { running: rows[0].sim_running, intervalMs: rows[0].sim_interval_ms } : null;
+}
+
+export async function updateSimSettings(matchId: string, patch: Partial<SimSettings>): Promise<SimSettings | null> {
+  const { rows } = await pool.query<{ sim_running: boolean; sim_interval_ms: number }>(
+    `UPDATE matches
+        SET sim_running = COALESCE($2, sim_running),
+            sim_interval_ms = COALESCE($3, sim_interval_ms)
+      WHERE id = $1
+      RETURNING sim_running, sim_interval_ms`,
+    [matchId, patch.running ?? null, patch.intervalMs ?? null],
+  );
+  return rows[0] ? { running: rows[0].sim_running, intervalMs: rows[0].sim_interval_ms } : null;
+}
+
+/** Ids of running simulations whose last ball is at least one interval old. */
+export async function dueSimulations(): Promise<string[]> {
+  const { rows } = await pool.query<{ id: string }>(
+    `SELECT m.id FROM matches m
+      WHERE m.sim_running
+        AND COALESCE(
+              (SELECT b.created_at FROM balls b WHERE b.match_id = m.id ORDER BY b.seq DESC LIMIT 1),
+              'epoch'::timestamptz
+            ) <= clock_timestamp() - make_interval(secs => m.sim_interval_ms / 1000.0)`,
+  );
+  return rows.map((r) => r.id);
 }
