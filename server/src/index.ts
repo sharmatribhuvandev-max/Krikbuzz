@@ -3,6 +3,9 @@ import { createApp } from './app.js';
 import { config } from './config.js';
 import { migrate } from './db/migrate.js';
 import { pool } from './db/pool.js';
+import { matchEvents } from './events.js';
+import { startFanout } from './realtime/fanout.js';
+import { Hub } from './realtime/hub.js';
 import { SimulationRunner } from './sim/simulator.js';
 
 async function main() {
@@ -10,8 +13,12 @@ async function main() {
   if (ran.length) console.log(`Applied migrations: ${ran.join(', ')}`);
 
   const server = createServer(createApp());
+  const hub = new Hub().attach(server, '/ws');
+  const fanout = await startFanout({ hub, events: matchEvents, redisUrl: config.redisUrl });
+  console.log(`Fan-out mode: ${fanout.mode}`);
+
   server.listen(config.port, () => {
-    console.log(`Krikbuzz API listening on :${config.port}`);
+    console.log(`Krikbuzz API listening on :${config.port} (WebSocket at /ws)`);
   });
 
   const simulator = new SimulationRunner();
@@ -19,6 +26,8 @@ async function main() {
 
   const shutdown = async () => {
     await simulator.stop();
+    hub.close();
+    await fanout.close();
     server.close(() => pool.end().finally(() => process.exit(0)));
   };
   process.on('SIGINT', shutdown);

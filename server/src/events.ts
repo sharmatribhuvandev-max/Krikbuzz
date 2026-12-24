@@ -1,17 +1,32 @@
 import { EventEmitter } from 'node:events';
 import type { Ball } from './cricket/types.js';
 
+/** Anything a match broadcasts to its fans. Balls carry a seq and are delivered strictly in order. */
+export type MatchEvent =
+  | { kind: 'ball'; matchId: string; ball: Ball }
+  | { kind: 'message'; matchId: string; message: { type: string } & Record<string, unknown> };
+
 /**
- * In-process event bus. The simulator publishes stored balls here; the WebSocket hub
- * (and, across instances, the Redis bridge) subscribes.
+ * In-process event bus. Producers (simulator, chat, predictions) publish here; the fan-out
+ * layer forwards events to the WebSocket hub, through Redis when several instances run.
  */
-class MatchEvents extends EventEmitter {
-  emitBall(matchId: string, ball: Ball) {
-    this.emit('ball', matchId, ball);
+export class MatchEvents extends EventEmitter {
+  publish(event: MatchEvent) {
+    this.emit('event', event);
   }
+  subscribe(listener: (event: MatchEvent) => void) {
+    this.on('event', listener);
+    return () => this.off('event', listener);
+  }
+
+  emitBall(matchId: string, ball: Ball) {
+    this.publish({ kind: 'ball', matchId, ball });
+  }
+  /** Convenience for tests and in-process consumers that only care about balls. */
   onBall(listener: (matchId: string, ball: Ball) => void) {
-    this.on('ball', listener);
-    return () => this.off('ball', listener);
+    return this.subscribe((e) => {
+      if (e.kind === 'ball') listener(e.matchId, e.ball);
+    });
   }
 }
 

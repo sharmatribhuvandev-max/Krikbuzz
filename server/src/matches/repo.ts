@@ -74,6 +74,12 @@ export async function getMatch(id: string, db: Db = pool): Promise<MatchInfo | n
   return rows[0] ? toMatch(rows[0]) : null;
 }
 
+/** The match's latest seq (0 before the first ball), or null if the match doesn't exist. */
+export async function getLastSeq(matchId: string): Promise<number | null> {
+  const { rows } = await pool.query<{ last_seq: number }>('SELECT last_seq FROM matches WHERE id = $1', [matchId]);
+  return rows[0]?.last_seq ?? null;
+}
+
 /** Every ball with seq > since, oldest first. */
 export async function ballsSince(matchId: string, since: number, limit?: number): Promise<Ball[]> {
   const { rows } = await pool.query<BallRow>(

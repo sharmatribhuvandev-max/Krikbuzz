@@ -6,7 +6,7 @@ A real-time cricket match centre: live scoreboard, ball-by-ball feed, over predi
 
 ## Stack
 - **API + WebSocket hub:** Node 24, TypeScript, Express, `ws`
-- **Storage:** Postgres (users, balls, predictions, chat); Redis pub/sub for multi-instance fan-out
+- **Storage:** Postgres (users, balls, predictions, chat), the source of truth; Redis pub/sub for multi-instance fan-out
 - **Web:** React + Vite, mobile-first
 - **AI:** Groq LLM for commentary, Q&A and moderation, with deterministic fallbacks
 
@@ -30,6 +30,32 @@ npm test
 | GET | `/api/matches/:id` | `{ match, scoreboard }` |
 | GET | `/api/matches/:id/balls?since=<seq>` | `{ balls: [...] }`: every ball with `seq > since`, in order (optional `limit`) |
 | POST | `/api/matches/:id/simulate` | **Admin only.** `{ action: "step" \| "start" \| "pause", intervalMs? }` → `{ simulation, ball? }` |
+
+## Realtime: WebSocket at `/ws?matchId=<id>&since=<seq>`
+Server → client messages (JSON):
+- `{ "type": "ball", "matchId", "seq", ...ball }`: one per delivery, `seq` strictly increasing.
+- `{ "type": "synced", "matchId", "seq" }`: the replay is done; everything after this is live.
+- `{ "type": "pong" }`: reply to a client's `{ "type": "ping" }` (the server also sends WebSocket pings every 30 s and drops dead sockets).
+
+Close codes: `4404` unknown match, `4400` invalid `since`.
+
+**How a reconnecting fan gets missed balls.** The client remembers the last `seq` it saw and reconnects with `since=<seq>`.
+1. The server registers the socket first, so it starts **buffering** live balls straight away.
+2. It then streams every stored ball with `seq > since` from Postgres, in pages of 1000.
+3. It flushes the buffer, skipping anything the replay already covered, sends `synced`, and goes live.
+
+Because the buffer starts before the replay query, a ball bowled mid-replay is either in the query result or in the buffer, and never sent twice. Without `since`, the fan gets live balls only (the scoreboard comes from `GET /api/matches/:id`, whose `lastSeq` it can pass as `since`).
+
+**Ordering and gap repair.** The hub dispatches each match's balls through one promise chain. A ball whose `seq` it has already sent is dropped. A ball that jumps ahead (an event lost upstream) triggers a fetch of the missing balls from Postgres before the ball is sent. Postgres is always the source of truth; the event path is only a fast notification.
+
+**Fan-out.** Each ball is serialised once and written to every socket of the match. A socket with more than 1 MB queued is dropped, and it can reconnect with `since`.
+
+**Two or more instances (G1).** Set `REDIS_URL`. Each instance publishes its local events to the Redis channel `krikbuzz:match-events` and feeds its hub from that channel, so a fan on any instance sees the same stream. Try it locally:
+```bash
+REDIS_URL=redis://localhost:6379 PORT=4001 npm run dev -w server
+REDIS_URL=redis://localhost:6379 PORT=4002 npm run dev -w server
+```
+Only one of them bowls (simulator leader lock, see below).
 
 ## Ball simulator
 The `demo` match is always live: a fictional 5-over-a-side game, one ball every 2.2 s, looping forever (each loop is a new `game`).
