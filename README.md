@@ -26,6 +26,18 @@ npm test
 | POST | `/api/auth/signup` | `{email, password, name}` → `201 { token, user }`; `409` if email taken |
 | POST | `/api/auth/login` | `{email, password}` → `{ token, user }`; `401` on bad credentials |
 | GET | `/api/auth/me` | Bearer token → `{ user }` |
+| GET | `/api/matches` | `{ matches: [{ id, title, teamA, teamB, status, oversPerInnings, scoreboard }] }` |
+| GET | `/api/matches/:id` | `{ match, scoreboard }` |
+| GET | `/api/matches/:id/balls?since=<seq>` | `{ balls: [...] }`: every ball with `seq > since`, in order (optional `limit`) |
+
+## Data model and scoring
+- Every delivery is one row in `balls`, keyed by `(match_id, seq)`. `seq` comes from a per-match counter bumped in the same transaction as the insert, so it is strictly increasing and gap-free even with concurrent writers. That makes "give me everything after seq N" a single indexed range scan.
+- The demo match loops forever: each loop is a new `game` on the same match id, and `seq` keeps increasing across games.
+- The scoreboard is a pure function of the balls (`server/src/cricket/scoreboard.ts`), unit-tested against cricket rules:
+  - overs and run rate count **legal balls only** (wides and no-balls are re-bowled);
+  - a no-ball counts as a ball faced by the batter, a wide does not;
+  - byes and leg byes are not charged to the bowler; run outs are not credited to the bowler;
+  - an innings ends at 10 wickets, the over limit, or when the target is reached.
 
 ## Auth and roles
 - Passwords hashed with bcrypt; JWT (HS256, 7 days) sent as `Authorization: Bearer <token>`.

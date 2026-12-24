@@ -23,7 +23,9 @@ export function resetDb(): Promise<void> {
     const { migrate } = await import('../src/db/migrate.js');
     const { pool } = await import('../src/db/pool.js');
     await migrate(pool);
-    await pool.query('TRUNCATE users, matches, balls RESTART IDENTITY CASCADE');
+    await pool.query('TRUNCATE users, balls RESTART IDENTITY CASCADE');
+    await pool.query('UPDATE matches SET last_seq = 0');
+    await pool.query("DELETE FROM matches WHERE id <> 'demo'");
   })();
   return ready;
 }

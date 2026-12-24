@@ -2,6 +2,7 @@ import express, { type NextFunction, type Request, type Response } from 'express
 import cors from 'cors';
 import { HttpError } from './http/errors.js';
 import { authRouter } from './routes/auth.js';
+import { matchesRouter } from './routes/matches.js';
 
 export function createApp() {
   const app = express();
@@ -13,6 +14,7 @@ export function createApp() {
   });
 
   app.use('/api/auth', authRouter);
+  app.use('/api/matches', matchesRouter);
 
   app.use('/api', (_req, res) => {
     res.status(404).json({ error: 'Not found' });
