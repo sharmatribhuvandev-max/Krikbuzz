@@ -1,5 +1,7 @@
 import express, { type NextFunction, type Request, type Response } from 'express';
 import cors from 'cors';
+import { HttpError } from './http/errors.js';
+import { authRouter } from './routes/auth.js';
 
 export function createApp() {
   const app = express();
@@ -10,12 +12,15 @@ export function createApp() {
     res.json({ status: 'ok' });
   });
 
+  app.use('/api/auth', authRouter);
+
   app.use('/api', (_req, res) => {
     res.status(404).json({ error: 'Not found' });
   });
 
-  app.use((err: Error & { status?: number }, _req: Request, res: Response, _next: NextFunction) => {
-    const status = err.status ?? 500;
+  app.use((err: Error & { status?: number; type?: string }, _req: Request, res: Response, _next: NextFunction) => {
+    // body-parser sets status 400 on malformed JSON and 413 on oversized bodies.
+    const status = err instanceof HttpError ? err.status : (err.status ?? 500);
     if (status >= 500) console.error(err);
     res.status(status).json({ error: status >= 500 ? 'Internal server error' : err.message });
   });

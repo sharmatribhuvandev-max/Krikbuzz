@@ -23,3 +23,12 @@ npm test
 | Method | Path | Notes |
 |--------|------|-------|
 | GET | `/api/health` | `{ "status": "ok" }` |
+| POST | `/api/auth/signup` | `{email, password, name}` → `201 { token, user }`; `409` if email taken |
+| POST | `/api/auth/login` | `{email, password}` → `{ token, user }`; `401` on bad credentials |
+| GET | `/api/auth/me` | Bearer token → `{ user }` |
+
+## Auth and roles
+- Passwords hashed with bcrypt; JWT (HS256, 7 days) sent as `Authorization: Bearer <token>`.
+- Roles are `fan` and `admin`. The server decides the role (emails listed in `ADMIN_EMAILS` become admin); a `role` in the request body is ignored.
+- Every authenticated request re-reads the user from Postgres, so a tampered role claim or a deleted account has no effect.
+- Login gives the same response and timing for an unknown email and a wrong password.
