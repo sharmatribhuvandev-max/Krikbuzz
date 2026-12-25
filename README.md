@@ -7,7 +7,7 @@ A real-time cricket match centre: live scoreboard, ball-by-ball feed, over predi
 ## Stack
 - **API + WebSocket hub:** Node 24, TypeScript, Express, `ws`
 - **Storage:** Postgres (users, balls, predictions, chat), the source of truth; Redis pub/sub for multi-instance fan-out
-- **Web:** React + Vite, mobile-first
+- **Web:** React 19, bundled with esbuild, mobile-first (served by the API, so one service to deploy)
 - **AI:** Groq LLM for commentary, Q&A and moderation, with deterministic fallbacks
 
 ## Run locally
@@ -15,8 +15,9 @@ A real-time cricket match centre: live scoreboard, ball-by-ball feed, over predi
 cp .env.example .env
 npm install
 npm run db:up        # Postgres + Redis in Docker
-npm run dev          # API on http://localhost:4000 (runs migrations on start)
-npm test
+npm run build -w web # build the web app once (or: npm run dev:web to rebuild on change)
+npm run dev          # API + web on http://localhost:4000 (runs migrations on start)
+npm test             # server and web test suites
 ```
 
 ## API contract
@@ -96,6 +97,22 @@ The LLM (Groq, `GROQ_API_KEY`) is optional: without a key, commentary uses templ
 2. **Code answers the common questions.** Top scorer, score, best bowler, most sixes or fours, a named player's figures, target and required rate, run rate, extras, who's batting or bowling, and the result are answered from the fact sheet, so their numbers are exact. A test checks that every number in these answers occurs in the data.
 3. **Hard refusals.** Questions about careers, averages, records, other matches or seasons, and forecasts ("will they win?") are refused before any model call.
 4. **The LLM handles the long tail** with only the fact sheet, and must reply `CANNOT_ANSWER` when the facts don't cover a question. **Any reply containing a number that isn't in the fact sheet is thrown away and replaced by a refusal.** The question is passed as untrusted text inside `<question>` tags.
+
+## Web app (`web/`)
+- **Mobile-first React app** served by the API from `web/dist`. It has a live scorecard (score, overs, run rate, target and required rate, batters at the crease, current bowler), this over's balls, and a ball-by-ball feed with commentary.
+- **The scorecard is computed in the browser** with the same pure `buildScoreboard` the server uses. A new ball is appended to the current game's balls, so fans don't re-fetch the scorecard on every ball.
+- **Reconnecting feed** (`web/src/live.ts`):
+  - remembers the last `seq`, reconnects with `since`, and delivers each ball once and in order;
+  - fills any jump over REST;
+  - exponential backoff with jitter;
+  - an `offline` state from the browser, with an immediate retry when the network returns;
+  - a 20 s ping, treating 45 s of silence as a dead socket (common on mobile).
+- **States and accessibility:**
+  - loading skeleton, an error screen with retry, and empty states;
+  - a connection status pill;
+  - an `aria-live` announcer that reads each new ball to screen readers;
+  - keyboard focus styles, a skip link, labelled form fields, semantic tables;
+  - dark mode and reduced motion.
 
 ## Ball simulator
 The `demo` match is always live: a fictional 5-over-a-side game, one ball every 2.2 s, looping forever (each loop is a new `game`).

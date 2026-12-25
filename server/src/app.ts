@@ -1,3 +1,5 @@
+import { existsSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import cors from 'cors';
 import { HttpError } from './http/errors.js';
@@ -33,6 +35,16 @@ export function createApp(opts: AppOptions = {}) {
   app.use('/api', (_req, res) => {
     res.status(404).json({ error: 'Not found' });
   });
+
+  // The built web app (web/dist), with client-side routes falling back to index.html.
+  const webDist = fileURLToPath(new URL('../../web/dist/', import.meta.url));
+  if (existsSync(webDist)) {
+    app.use(express.static(webDist, { index: 'index.html', maxAge: '1h' }));
+    app.use((req, res, next) => {
+      if (req.method !== 'GET' || req.path.startsWith('/ws')) return next();
+      res.sendFile('index.html', { root: webDist });
+    });
+  }
 
   app.use((err: Error & { status?: number; type?: string }, _req: Request, res: Response, _next: NextFunction) => {
     // body-parser sets status 400 on malformed JSON and 413 on oversized bodies.

@@ -2,12 +2,15 @@
   "name": "krikbuzz",
   "private": true,
   "workspaces": [
-    "server"
+    "server",
+    "web"
   ],
   "scripts": {
     "dev": "npm run dev -w server",
-    "test": "npm test -w server",
+    "test": "npm test -w server && npm test -w web",
     "db:up": "docker compose up -d postgres redis",
-    "db:migrate": "npm run migrate -w server"
+    "db:migrate": "npm run migrate -w server",
+    "dev:web": "npm run dev -w web",
+    "build": "npm run build -w web && npm run build -w server"
   }
 }
