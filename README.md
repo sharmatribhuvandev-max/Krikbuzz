@@ -32,6 +32,9 @@ npm test
 | POST | `/api/matches/:id/predictions` | Auth. `{ innings, over, bucket }`, bucket `0-5` \| `6-10` \| `11+`, `over` 0-based → `201 { prediction }`; `409 { code: "locked" }` once the over has started, `409 { code: "duplicate" }` on a second prediction |
 | GET | `/api/matches/:id/predictions` | Auth. `{ open: { game, innings, over }, predictions }`: the over open for predictions now and the fan's own predictions |
 | GET | `/api/matches/:id/leaderboard` | `{ leaderboard: [{ rank, userId, name, points, predictions, exact }], me? }` (`me` when a token is sent) |
+| POST | `/api/matches/:id/chat` | Auth. `{ text }` (1–280 chars) → `201 { message }`; `422` if moderation blocks it; `429` + `Retry-After` past 5 messages / 10 s |
+| GET | `/api/matches/:id/chat?limit=&before=` | `{ messages }`: recent visible messages, oldest first |
+| DELETE | `/api/matches/:id/chat/:messageId` | **Admin only.** Hides a message → `204` |
 | POST | `/api/matches/:id/simulate` | **Admin only.** `{ action: "step" \| "start" \| "pause", intervalMs? }` → `{ simulation, ball? }` |
 
 ## Realtime: WebSocket at `/ws?matchId=<id>&since=<seq>`
@@ -66,6 +69,14 @@ Only one of them bowls (simulator leader lock, see below).
 - **One per fan per over.** Enforced by a unique constraint `(match, game, innings, over, user)`, not by a read-then-write in the API. Five simultaneous requests give exactly one `201`.
 - **Scoring.** The ball that ends an over (its 6th legal ball, or the end of the innings) scores that over's predictions *in the same transaction*. The over's runs include extras: 10 points for the right bucket, 3 for the neighbouring bucket, 0 otherwise.
 - **Live leaderboard.** After the commit, the hub broadcasts `{ "type": "over_result", innings, over, runs, bucket }` and `{ "type": "leaderboard", leaderboard }` to every fan of the match. Standings are match-wide, and ties share a rank.
+
+## Fan chat
+- **Realtime.** An accepted message is stored, then broadcast to the match as `{ "type": "chat", message }` (deletions as `{ "type": "chat_deleted", id }`) over the same WebSocket and Redis fan-out as balls.
+- **Rate limit: 5 messages per 10 s per fan, sliding window.** It counts attempts, so spamming abuse doesn't get extra tries (or burn LLM calls). With `REDIS_URL` set, the limit is an atomic Lua script on a Redis sorted set, shared by every instance; otherwise it lives in memory.
+- **Moderation, in two layers:**
+  1. *Rules* (always on, microseconds): an English and Hindi/Hinglish abuse list plus threat patterns, matched after undoing leetspeak (`b!tch`, `ch00tiya`), stretched letters (`fuuuck`), spaced letters (`f u c k`) and `*` masking. Ambiguous words (`bc`, `idiot`) are left to the LLM, so cricket talk like "shut up and watch", "bc that over" or "Scunthorpe" isn't blocked.
+  2. *LLM*, only when a key is set: classifies harassment, hate, threats, sexual content and spam, while allowing banter and criticism of play. The message is passed as untrusted data inside `<message>` tags (tag-injection stripped), and the reply must be JSON. If the model times out (2.5 s) or errors, the message is allowed: the rules have already run, and chat stays up.
+- Blocked messages get `422` and are stored hidden, with the reason and which layer blocked them, for review.
 
 ## Ball simulator
 The `demo` match is always live: a fictional 5-over-a-side game, one ball every 2.2 s, looping forever (each loop is a new `game`).

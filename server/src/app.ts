@@ -2,11 +2,17 @@ import express, { type NextFunction, type Request, type Response } from 'express
 import cors from 'cors';
 import { HttpError } from './http/errors.js';
 import { authRouter } from './routes/auth.js';
+import { chatRouter } from './routes/chat.js';
+import type { RateLimiter } from './chat/rateLimit.js';
 import { matchesRouter } from './routes/matches.js';
 import { predictionsRouter } from './routes/predictions.js';
 import { simulateRouter } from './routes/simulate.js';
 
-export function createApp() {
+export interface AppOptions {
+  chatLimiter?: RateLimiter;
+}
+
+export function createApp(opts: AppOptions = {}) {
   const app = express();
   app.use(cors());
   app.use(express.json({ limit: '16kb' }));
@@ -17,6 +23,7 @@ export function createApp() {
 
   app.use('/api/auth', authRouter);
   app.use('/api/matches/:id/simulate', simulateRouter);
+  app.use('/api/matches/:id/chat', chatRouter(opts.chatLimiter));
   app.use('/api/matches/:id', predictionsRouter);
   app.use('/api/matches', matchesRouter);
 
