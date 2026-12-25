@@ -1,6 +1,7 @@
 import express, { type NextFunction, type Request, type Response } from 'express';
 import cors from 'cors';
 import { HttpError } from './http/errors.js';
+import { askRouter } from './routes/ask.js';
 import { authRouter } from './routes/auth.js';
 import { chatRouter } from './routes/chat.js';
 import type { RateLimiter } from './chat/rateLimit.js';
@@ -10,6 +11,7 @@ import { simulateRouter } from './routes/simulate.js';
 
 export interface AppOptions {
   chatLimiter?: RateLimiter;
+  askLimiter?: RateLimiter;
 }
 
 export function createApp(opts: AppOptions = {}) {
@@ -24,6 +26,7 @@ export function createApp(opts: AppOptions = {}) {
   app.use('/api/auth', authRouter);
   app.use('/api/matches/:id/simulate', simulateRouter);
   app.use('/api/matches/:id/chat', chatRouter(opts.chatLimiter));
+  app.use('/api/matches/:id/ask', askRouter(opts.askLimiter));
   app.use('/api/matches/:id', predictionsRouter);
   app.use('/api/matches', matchesRouter);
 

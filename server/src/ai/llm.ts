@@ -29,7 +29,11 @@ export class GroqClient implements LlmClient {
     this.name = `groq:${model}`;
   }
 
+  private cooldownUntil = 0;
+
   async complete(messages: ChatMessage[], opts: CompleteOptions = {}): Promise<string> {
+    // After a 429, fail fast until the provider's retry time instead of piling on requests.
+    if (Date.now() < this.cooldownUntil) throw new Error('LLM rate limited (cooling down)');
     const res = await fetch(`${this.baseUrl}/chat/completions`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: `Bearer ${this.apiKey}` },
@@ -42,6 +46,10 @@ export class GroqClient implements LlmClient {
       }),
       signal: AbortSignal.timeout(opts.timeoutMs ?? 5000),
     });
+    if (res.status === 429) {
+      const retry = Number(res.headers.get('retry-after'));
+      this.cooldownUntil = Date.now() + (Number.isFinite(retry) && retry > 0 ? retry * 1000 : 20_000);
+    }
     if (!res.ok) throw new Error(`LLM HTTP ${res.status}: ${(await res.text()).slice(0, 200)}`);
     const data = (await res.json()) as { choices?: { message?: { content?: string } }[] };
     const content = data.choices?.[0]?.message?.content;
@@ -76,4 +84,13 @@ export function parseJsonObject(text: string): Record<string, unknown> | null {
   } catch {
     return null;
   }
+}
+
+/** Rejects if the promise hasn't settled in time, whatever the client does with its own timeout. */
+export function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  let timer: NodeJS.Timeout;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`timed out after ${ms} ms`)), ms);
+  });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 }

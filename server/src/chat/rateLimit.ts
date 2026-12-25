@@ -85,12 +85,12 @@ export const CHAT_WINDOW_MS = 10_000;
  * Uses Redis when configured so the limit holds across instances; if Redis errors,
  * falls back to the local limiter rather than letting every message through.
  */
-export function createChatLimiter(redisUrl?: string): RateLimiter {
-  const local = new MemoryRateLimiter(CHAT_LIMIT, CHAT_WINDOW_MS);
+export function createLimiter(limit: number, windowMs: number, redisUrl?: string, prefix = 'krikbuzz:rl:'): RateLimiter {
+  const local = new MemoryRateLimiter(limit, windowMs);
   if (!redisUrl) return local;
   const redis = new Redis(redisUrl, { maxRetriesPerRequest: 1 });
   redis.on('error', (err) => console.error('[rate-limit] redis:', err.message));
-  const shared = new RedisRateLimiter(redis, CHAT_LIMIT, CHAT_WINDOW_MS);
+  const shared = new RedisRateLimiter(redis, limit, windowMs, prefix);
   return {
     async hit(key) {
       try {
@@ -101,3 +101,5 @@ export function createChatLimiter(redisUrl?: string): RateLimiter {
     },
   };
 }
+
+export const createChatLimiter = (redisUrl?: string) => createLimiter(CHAT_LIMIT, CHAT_WINDOW_MS, redisUrl, 'krikbuzz:rl:chat:');

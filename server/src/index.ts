@@ -1,4 +1,6 @@
 import { createServer } from 'node:http';
+import { CommentaryWorker } from './ai/commentary.js';
+import { getLlm } from './ai/llm.js';
 import { createApp } from './app.js';
 import { config } from './config.js';
 import { migrate } from './db/migrate.js';
@@ -21,11 +23,16 @@ async function main() {
     console.log(`Krikbuzz API listening on :${config.port} (WebSocket at /ws)`);
   });
 
+  // Commentary for balls bowled on this instance, generated off the live path.
+  const commentary = new CommentaryWorker(matchEvents).start();
+  console.log(`LLM: ${getLlm()?.name ?? 'none (template commentary, rule-based answers)'}`);
+
   const simulator = new SimulationRunner();
   if (config.simulatorEnabled) simulator.start();
 
   const shutdown = async () => {
     await simulator.stop();
+    commentary.stop();
     hub.close();
     await fanout.close();
     server.close(() => pool.end().finally(() => process.exit(0)));

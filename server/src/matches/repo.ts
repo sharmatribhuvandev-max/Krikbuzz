@@ -74,6 +74,15 @@ export async function getMatch(id: string, db: Db = pool): Promise<MatchInfo | n
   return rows[0] ? toMatch(rows[0]) : null;
 }
 
+/** Stores a ball's commentary once; returns false if it already had some. */
+export async function setCommentary(matchId: string, seq: number, text: string): Promise<boolean> {
+  const res = await pool.query(
+    'UPDATE balls SET commentary = $3 WHERE match_id = $1 AND seq = $2 AND commentary IS NULL',
+    [matchId, seq, text],
+  );
+  return (res.rowCount ?? 0) > 0;
+}
+
 /** The match's latest seq (0 before the first ball), or null if the match doesn't exist. */
 export async function getLastSeq(matchId: string): Promise<number | null> {
   const { rows } = await pool.query<{ last_seq: number }>('SELECT last_seq FROM matches WHERE id = $1', [matchId]);

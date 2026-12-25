@@ -34,6 +34,7 @@ npm test
 | GET | `/api/matches/:id/leaderboard` | `{ leaderboard: [{ rank, userId, name, points, predictions, exact }], me? }` (`me` when a token is sent) |
 | POST | `/api/matches/:id/chat` | Auth. `{ text }` (1–280 chars) → `201 { message }`; `422` if moderation blocks it; `429` + `Retry-After` past 5 messages / 10 s |
 | GET | `/api/matches/:id/chat?limit=&before=` | `{ messages }`: recent visible messages, oldest first |
+| POST | `/api/matches/:id/ask` | `{ question }` → `{ answer, source }`, source `data` \| `llm` \| `refusal`; 10 questions a minute per fan or IP |
 | DELETE | `/api/matches/:id/chat/:messageId` | **Admin only.** Hides a message → `204` |
 | POST | `/api/matches/:id/simulate` | **Admin only.** `{ action: "step" \| "start" \| "pause", intervalMs? }` → `{ simulation, ball? }` |
 
@@ -77,6 +78,24 @@ Only one of them bowls (simulator leader lock, see below).
   1. *Rules* (always on, microseconds): an English and Hindi/Hinglish abuse list plus threat patterns, matched after undoing leetspeak (`b!tch`, `ch00tiya`), stretched letters (`fuuuck`), spaced letters (`f u c k`) and `*` masking. Ambiguous words (`bc`, `idiot`) are left to the LLM, so cricket talk like "shut up and watch", "bc that over" or "Scunthorpe" isn't blocked.
   2. *LLM*, only when a key is set: classifies harassment, hate, threats, sexual content and spam, while allowing banter and criticism of play. The message is passed as untrusted data inside `<message>` tags (tag-injection stripped), and the reply must be JSON. If the model times out (2.5 s) or errors, the message is allowed: the rules have already run, and chat stays up.
 - Blocked messages get `422` and are stored hidden, with the reason and which layer blocked them, for review.
+
+## AI: commentary and "Ask the match"
+The LLM (Groq, `GROQ_API_KEY`) is optional: without a key, commentary uses templates and Ask answers from the scorecard alone. Every AI path is built so the model **cannot put a number in front of a fan that isn't in our stored data**.
+
+**Commentary: one line per ball, never blocking the feed.**
+- The ball is committed and published first. `CommentaryWorker` picks it up afterwards (bounded concurrency and queue), stores the line on the ball row, and broadcasts `{ "type": "commentary", seq, text }`. A replay (`/balls`, `since`) includes the stored line.
+- The model gets **only that delivery's data** (over.ball, bowler, batter, runs, extras, wicket) and is told not to invent anything.
+- Its line is **validated** before use:
+  - it is one line;
+  - it contains **no number absent from the ball**, so no "his 3rd six" and no "races to 50";
+  - it **agrees with the outcome**: a six says six, a four says four, a wicket says out, and a non-wicket never claims one.
+- If the line fails validation, or there's a timeout (3 s hard cut-off), a provider 429 (cool-down) or a full queue, a factual template is used instead. A test runs 500 simulated balls through the templates and the validator.
+
+**Ask the match: grounded answers and explicit refusals.**
+1. **Fact sheet.** `buildFacts()` computes the current game's scorecard, chase situation, batters at the crease and last ball from stored balls. This is all the AI is allowed to know.
+2. **Code answers the common questions.** Top scorer, score, best bowler, most sixes or fours, a named player's figures, target and required rate, run rate, extras, who's batting or bowling, and the result are answered from the fact sheet, so their numbers are exact. A test checks that every number in these answers occurs in the data.
+3. **Hard refusals.** Questions about careers, averages, records, other matches or seasons, and forecasts ("will they win?") are refused before any model call.
+4. **The LLM handles the long tail** with only the fact sheet, and must reply `CANNOT_ANSWER` when the facts don't cover a question. **Any reply containing a number that isn't in the fact sheet is thrown away and replaced by a refusal.** The question is passed as untrusted text inside `<question>` tags.
 
 ## Ball simulator
 The `demo` match is always live: a fictional 5-over-a-side game, one ball every 2.2 s, looping forever (each loop is a new `game`).
