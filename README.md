@@ -29,6 +29,9 @@ npm test
 | GET | `/api/matches` | `{ matches: [{ id, title, teamA, teamB, status, oversPerInnings, scoreboard }] }` |
 | GET | `/api/matches/:id` | `{ match, scoreboard }` |
 | GET | `/api/matches/:id/balls?since=<seq>` | `{ balls: [...] }`: every ball with `seq > since`, in order (optional `limit`) |
+| POST | `/api/matches/:id/predictions` | Auth. `{ innings, over, bucket }`, bucket `0-5` \| `6-10` \| `11+`, `over` 0-based → `201 { prediction }`; `409 { code: "locked" }` once the over has started, `409 { code: "duplicate" }` on a second prediction |
+| GET | `/api/matches/:id/predictions` | Auth. `{ open: { game, innings, over }, predictions }`: the over open for predictions now and the fan's own predictions |
+| GET | `/api/matches/:id/leaderboard` | `{ leaderboard: [{ rank, userId, name, points, predictions, exact }], me? }` (`me` when a token is sent) |
 | POST | `/api/matches/:id/simulate` | **Admin only.** `{ action: "step" \| "start" \| "pause", intervalMs? }` → `{ simulation, ball? }` |
 
 ## Realtime: WebSocket at `/ws?matchId=<id>&since=<seq>`
@@ -56,6 +59,13 @@ REDIS_URL=redis://localhost:6379 PORT=4001 npm run dev -w server
 REDIS_URL=redis://localhost:6379 PORT=4002 npm run dev -w server
 ```
 Only one of them bowls (simulator leader lock, see below).
+
+## Predictions and leaderboard
+- **When.** Fans predict the runs for an over that hasn't started: the next over, a later one, or the first over of the next innings. `GET /predictions` returns the open over.
+- **Locking.** A prediction is rejected with `409 locked` once any ball of that over is stored. The check runs under a *shared* advisory lock that the bowler takes *exclusively*, so predictions never block each other, and "has this over started?" can't change between the check and the insert.
+- **One per fan per over.** Enforced by a unique constraint `(match, game, innings, over, user)`, not by a read-then-write in the API. Five simultaneous requests give exactly one `201`.
+- **Scoring.** The ball that ends an over (its 6th legal ball, or the end of the innings) scores that over's predictions *in the same transaction*. The over's runs include extras: 10 points for the right bucket, 3 for the neighbouring bucket, 0 otherwise.
+- **Live leaderboard.** After the commit, the hub broadcasts `{ "type": "over_result", innings, over, runs, bucket }` and `{ "type": "leaderboard", leaderboard }` to every fan of the match. Standings are match-wide, and ties share a rank.
 
 ## Ball simulator
 The `demo` match is always live: a fictional 5-over-a-side game, one ball every 2.2 s, looping forever (each loop is a new `game`).

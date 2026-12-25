@@ -31,6 +31,14 @@ export async function requireAuth(req: Request, _res: Response, next: NextFuncti
   next();
 }
 
+/** Attaches req.user when a valid token is sent; anonymous requests pass through. */
+export async function optionalAuth(req: Request, _res: Response, next: NextFunction) {
+  const token = bearerToken(req.headers.authorization);
+  const userId = token ? verifyToken(token) : null;
+  if (userId) req.user = (await findUserById(userId)) ?? undefined;
+  next();
+}
+
 /** Use after requireAuth. */
 export function requireRole(role: Role) {
   return (req: Request, _res: Response, next: NextFunction) => {

@@ -3,7 +3,9 @@ import { pool } from '../db/pool.js';
 import type { Ball } from '../cricket/types.js';
 import { matchEvents } from '../events.js';
 import { currentGameBalls, dueSimulations, getMatch, insertBallTx, withTransaction } from '../matches/repo.js';
-import { nextDelivery, replayState } from './engine.js';
+import { leaderboard, scoreOver } from '../predictions/repo.js';
+import { finishesOver } from '../predictions/scoring.js';
+import { advance, nextDelivery, replayState } from './engine.js';
 import type { Rng } from './rng.js';
 
 /**
@@ -12,15 +14,35 @@ import type { Rng } from './rng.js';
  * or an admin "step" racing the automatic loop.
  */
 export async function bowlNextBall(matchId: string, rng: Rng = Math.random): Promise<Ball> {
-  const ball = await withTransaction(async (client) => {
+  const { ball, overResult } = await withTransaction(async (client) => {
     await client.query("SELECT pg_advisory_xact_lock(hashtext('ball:' || $1))", [matchId]);
     const match = await getMatch(matchId, client);
     if (!match) throw new Error(`Unknown match ${matchId}`);
     const state = replayState(match, await currentGameBalls(matchId, client));
-    return insertBallTx(client, matchId, nextDelivery(match, state, rng));
+    const delivery = nextDelivery(match, state, rng);
+    const ball = await insertBallTx(client, matchId, delivery);
+
+    // Score the over in the same transaction as the ball that ends it.
+    const after = advance(match, state, delivery);
+    const inningsEnded = after.innings !== state.innings || after.game !== state.game;
+    const overResult = finishesOver(ball, inningsEnded)
+      ? await scoreOver(client, matchId, { game: ball.game, innings: ball.innings, over: ball.over })
+      : null;
+    return { ball, overResult };
   });
+
   // Publish only after commit, so subscribers never see a ball that could roll back.
   matchEvents.emitBall(matchId, ball);
+  if (overResult) {
+    matchEvents.publish({ kind: 'message', matchId, message: { type: 'over_result', matchId, ...overResult } });
+    if (overResult.predictionsScored > 0) {
+      leaderboard(matchId, 10)
+        .then((entries) =>
+          matchEvents.publish({ kind: 'message', matchId, message: { type: 'leaderboard', matchId, leaderboard: entries } }),
+        )
+        .catch((err) => console.error('[simulator] leaderboard broadcast failed', err));
+    }
+  }
   return ball;
 }
 

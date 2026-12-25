@@ -3,6 +3,7 @@ import cors from 'cors';
 import { HttpError } from './http/errors.js';
 import { authRouter } from './routes/auth.js';
 import { matchesRouter } from './routes/matches.js';
+import { predictionsRouter } from './routes/predictions.js';
 import { simulateRouter } from './routes/simulate.js';
 
 export function createApp() {
@@ -16,6 +17,7 @@ export function createApp() {
 
   app.use('/api/auth', authRouter);
   app.use('/api/matches/:id/simulate', simulateRouter);
+  app.use('/api/matches/:id', predictionsRouter);
   app.use('/api/matches', matchesRouter);
 
   app.use('/api', (_req, res) => {
@@ -26,7 +28,12 @@ export function createApp() {
     // body-parser sets status 400 on malformed JSON and 413 on oversized bodies.
     const status = err instanceof HttpError ? err.status : (err.status ?? 500);
     if (status >= 500) console.error(err);
-    res.status(status).json({ error: status >= 500 ? 'Internal server error' : err.message });
+    if (status >= 500) {
+      res.status(status).json({ error: 'Internal server error' });
+      return;
+    }
+    const code = (err as { code?: unknown }).code;
+    res.status(status).json({ error: err.message, ...(typeof code === 'string' && err instanceof HttpError ? { code } : {}) });
   });
 
   return app;
