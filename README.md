@@ -20,6 +20,12 @@ npm run dev          # API + web on http://localhost:4000 (runs migrations on st
 npm test             # server and web test suites
 ```
 
+## Deploy
+One Docker image serves the web app, the API and the WebSocket hub. It needs Postgres, plus Redis to run more than one instance. [docs/DEPLOY.md](docs/DEPLOY.md) has the Railway steps, every environment variable, and a local two-instance stack behind nginx:
+```bash
+docker compose --profile full up -d --build   # 2 instances + nginx on http://localhost:8080
+```
+
 ## API contract
 | Method | Path | Notes |
 |--------|------|-------|
@@ -42,7 +48,7 @@ npm test             # server and web test suites
 ## Realtime: WebSocket at `/ws?matchId=<id>&since=<seq>`
 Server → client messages (JSON):
 - `{ "type": "ball", "matchId", "seq", ...ball }`: one per delivery, `seq` strictly increasing.
-- `{ "type": "synced", "matchId", "seq" }`: the replay is done; everything after this is live.
+- `{ "type": "synced", "matchId", "seq", "instance" }`: the replay is done; everything after this is live.
 - `{ "type": "pong" }`: reply to a client's `{ "type": "ping" }` (the server also sends WebSocket pings every 30 s and drops dead sockets).
 
 Close codes: `4404` unknown match, `4400` invalid `since`.
@@ -64,6 +70,7 @@ REDIS_URL=redis://localhost:6379 PORT=4001 npm run dev -w server
 REDIS_URL=redis://localhost:6379 PORT=4002 npm run dev -w server
 ```
 Only one of them bowls (simulator leader lock, see below).
+Or run the production setup: `docker compose --profile full up -d --build` puts `app1` and `app2` behind nginx on port 8080. Each response says which instance served it (`x-served-by`), and so does the WebSocket `synced` message (`instance`). In the failover test, fans of a stopped instance resumed on the other one with no gaps or duplicates (see [docs/DEPLOY.md](docs/DEPLOY.md)).
 
 ## Predictions and leaderboard
 - **When.** Fans predict the runs for an over that hasn't started: the next over, a later one, or the first over of the next innings. `GET /predictions` returns the open over.

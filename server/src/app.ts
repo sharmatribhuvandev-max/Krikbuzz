@@ -1,4 +1,5 @@
 import { existsSync } from 'node:fs';
+import { hostname } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import cors from 'cors';
@@ -18,6 +19,14 @@ export interface AppOptions {
 
 export function createApp(opts: AppOptions = {}) {
   const app = express();
+  // Behind Railway's edge / nginx: trust the first proxy so req.ip is the fan's address.
+  app.set('trust proxy', Number(process.env.TRUST_PROXY ?? 1));
+  app.disable('x-powered-by');
+  const instance = process.env.INSTANCE_ID ?? hostname();
+  app.use((_req, res, next) => {
+    res.setHeader('x-served-by', instance);
+    next();
+  });
   app.use(cors());
   app.use(express.json({ limit: '16kb' }));
 

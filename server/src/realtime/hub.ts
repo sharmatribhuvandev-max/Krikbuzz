@@ -1,11 +1,13 @@
 import type { IncomingMessage, Server } from 'node:http';
 import type { Duplex } from 'node:stream';
+import { hostname } from 'node:os';
 import { WebSocket, WebSocketServer } from 'ws';
 import type { Ball } from '../cricket/types.js';
 import type { MatchEvent } from '../events.js';
 import { ballsSince, getLastSeq } from '../matches/repo.js';
 
 const REPLAY_PAGE = 1000;
+const INSTANCE = process.env.INSTANCE_ID ?? hostname();
 const HEARTBEAT_MS = 30_000;
 // A client this far behind can't keep up; drop it and let it reconnect with its last seq.
 const MAX_BUFFERED_BYTES = 1_000_000;
@@ -168,7 +170,10 @@ export class Hub {
       if (item.seq !== null) lastSeq = item.seq;
       this.send(fan, item.data);
     }
-    this.send(fan, JSON.stringify({ type: 'synced', matchId, seq: since === null ? ch.lastSeq : lastSeq }));
+    this.send(
+      fan,
+      JSON.stringify({ type: 'synced', matchId, seq: since === null ? ch.lastSeq : lastSeq, instance: INSTANCE }),
+    );
   }
 
   private channel(matchId: string, storedSeq: number): MatchChannel {

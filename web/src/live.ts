@@ -29,6 +29,8 @@ export interface FeedDeps {
 const OPEN = 1;
 const HEARTBEAT_MS = 20_000;
 const STALE_MS = 45_000;
+/** Give up on a socket that hasn't opened by then (a proxy hanging on a dead upstream, a captive portal). */
+const CONNECT_TIMEOUT_MS = 8_000;
 
 /**
  * A reconnecting, gap-free ball stream.
@@ -39,12 +41,14 @@ const STALE_MS = 45_000;
  *   jump is ever seen, the missing balls are fetched over REST first.
  * - Exponential backoff with jitter (0.5 s → 10 s) so 100k phones don't reconnect in lockstep.
  * - Pings every 20 s and treats 45 s of silence as a dead connection (common on mobile).
+ * - Abandons a socket that hasn't opened within 8 s instead of waiting on it forever.
  */
 export class LiveFeed {
   private socket: SocketLike | null = null;
   private attempt = 0;
   private stopped = true;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  private connectTimer: ReturnType<typeof setTimeout> | null = null;
   private heartbeat: ReturnType<typeof setInterval> | null = null;
   private lastHeard = 0;
   private chain: Promise<void> = Promise.resolve();
@@ -75,6 +79,7 @@ export class LiveFeed {
     this.stopped = true;
     if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
     if (this.heartbeat) clearInterval(this.heartbeat);
+    this.clearConnectTimer();
     const s = this.socket;
     this.socket = null;
     s?.close();
@@ -100,8 +105,14 @@ export class LiveFeed {
     const url = `${this.baseUrl}/ws?matchId=${encodeURIComponent(this.matchId)}&since=${this.lastSeq}`;
     const socket = this.deps.createSocket(url);
     this.socket = socket;
+    this.clearConnectTimer();
+    this.connectTimer = setTimeout(() => {
+      this.connectTimer = null;
+      if (socket === this.socket && socket.readyState !== OPEN) this.forceReconnect();
+    }, CONNECT_TIMEOUT_MS);
 
     socket.onopen = () => {
+      if (socket === this.socket) this.clearConnectTimer();
       this.lastHeard = Date.now();
     };
     socket.onmessage = (ev) => {
@@ -164,6 +175,11 @@ export class LiveFeed {
     const jitter = 0.5 + (this.deps.random ?? Math.random)() / 2;
     this.attempt++;
     this.reconnectTimer = setTimeout(() => this.connect(), base * jitter);
+  }
+
+  private clearConnectTimer() {
+    if (this.connectTimer) clearTimeout(this.connectTimer);
+    this.connectTimer = null;
   }
 
   private forceReconnect() {

@@ -150,6 +150,31 @@ describe('LiveFeed', () => {
     assert.ok(t.sockets.length >= 2, 'opened a new socket');
   });
 
+  it('abandons a socket that never opens and tries again', async () => {
+    const t = setup(5);
+    t.feed.start();
+    t.sockets[0].readyState = 0; // stuck CONNECTING, e.g. the proxy is waiting on a dead instance
+    mock.timers.tick(7_999);
+    assert.equal(t.sockets.length, 1);
+    mock.timers.tick(1); // connect timeout
+    assert.equal(t.sockets[0].readyState, 3, 'the stuck socket was closed');
+    mock.timers.tick(500); // first backoff
+    assert.equal(t.sockets.length, 2);
+    assert.match(t.sockets[1].url, /since=5$/);
+    assert.equal(t.statuses.at(-1), 'reconnecting');
+  });
+
+  it('keeps a socket that opens in time', () => {
+    const t = setup(0);
+    t.feed.start();
+    t.sockets[0].readyState = 0;
+    mock.timers.tick(3_000);
+    t.sockets[0].readyState = 1;
+    t.sockets[0].onopen?.({});
+    mock.timers.tick(10_000);
+    assert.equal(t.sockets.length, 1);
+  });
+
   it('stops cleanly without reconnecting', () => {
     const t = setup(0);
     t.feed.start();
