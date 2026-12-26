@@ -852,3 +852,22 @@ button:disabled {
     color: #a7c9b5;
   }
 }
+
+/* End-of-innings summary (3 highlights) */
+.summary h2 {
+  font-size: 1rem;
+}
+.summary .headline {
+  margin: 0.25rem 0 0.5rem;
+  font-weight: 600;
+}
+.highlights {
+  margin: 0;
+  padding-left: 1.25rem;
+  display: grid;
+  gap: 0.35rem;
+}
+.highlights li::marker {
+  color: var(--accent);
+  font-weight: 700;
+}

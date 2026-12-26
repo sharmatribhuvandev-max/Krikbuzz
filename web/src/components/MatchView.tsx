@@ -4,6 +4,7 @@ import { outcome, overLabel } from '../format';
 import type { FeedStatus } from '../live';
 import type { Ball, BatterLine, InningsScore, MatchInfo, Scoreboard } from '../types';
 import { useMatch } from '../useMatch';
+import { InningsSummaries, useSummaries } from './Summaries';
 import { AdminBar } from './AdminBar';
 import { AskPanel } from './Ask';
 import { ChatPanel } from './Chat';
@@ -35,6 +36,9 @@ export function MatchView({ matchId }: { matchId: string }) {
     if (activeTab.current !== 'chat') setUnread((u) => u + n);
   }, []);
 
+  const game = m.scoreboard?.game ?? 1;
+  const summaries = useSummaries(matchId, game, m.subscribe);
+
   if (m.error) {
     return (
       <section className="card state" role="alert">
@@ -56,7 +60,16 @@ export function MatchView({ matchId }: { matchId: string }) {
         if (id === 'chat') setUnread(0);
       }}
       tabs={[
-        { id: 'live', label: 'Live', content: <BallFeed balls={m.balls} /> },
+        {
+          id: 'live',
+          label: 'Live',
+          content: (
+            <>
+              <InningsSummaries summaries={summaries} game={game} />
+              <BallFeed balls={m.balls} />
+            </>
+          ),
+        },
         { id: 'predict', label: 'Predict', content: <PredictPanel matchId={matchId} balls={m.balls} subscribe={m.subscribe} /> },
         {
           id: 'chat',

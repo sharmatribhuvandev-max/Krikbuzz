@@ -18,7 +18,10 @@ npm run db:up        # Postgres + Redis in Docker
 npm run build -w web # build the web app once (or: npm run dev:web to rebuild on change)
 npm run dev          # API + web on http://localhost:4000 (runs migrations on start)
 npm test             # server and web test suites
+npm run loadtest     # 50 WebSocket fans against localhost:4000 (see "Load test")
 ```
+
+`server/test/contract.test.ts` checks the assignment's API contract end to end in one file: every endpoint, status code and message shape below, over a real HTTP server and WebSocket.
 
 ## Deploy
 One Docker image serves the web app, the API and the WebSocket hub. It needs Postgres, plus Redis to run more than one instance. [docs/DEPLOY.md](docs/DEPLOY.md) has the Railway steps, every environment variable, and a local two-instance stack behind nginx:
@@ -43,12 +46,14 @@ docker compose --profile full up -d --build   # 2 instances + nginx on http://lo
 | GET | `/api/matches/:id/chat?limit=&before=` | `{ messages }`: recent visible messages, oldest first |
 | POST | `/api/matches/:id/ask` | `{ question }` → `{ answer, source }`, source `data` \| `llm` \| `refusal`; 10 questions a minute per fan or IP |
 | DELETE | `/api/matches/:id/chat/:messageId` | **Admin only.** Hides a message → `204` |
+| GET | `/api/matches/:id/summaries?game=<n>` | `{ game, summaries: [{ innings, battingTeam, score, overs, headline, highlights: [3 × { kind, text }], source }] }` for each completed innings; defaults to the current game |
 | POST | `/api/matches/:id/simulate` | **Admin only.** `{ action: "step" \| "start" \| "pause", intervalMs? }` → `{ simulation, ball? }` |
 
 ## Realtime: WebSocket at `/ws?matchId=<id>&since=<seq>`
 Server → client messages (JSON):
 - `{ "type": "ball", "matchId", "seq", ...ball }`: one per delivery, `seq` strictly increasing.
 - `{ "type": "synced", "matchId", "seq", "instance" }`: the replay is done; everything after this is live.
+- Other live messages: `commentary` (`seq`, `text`), `over_result`, `leaderboard`, `chat`, `innings_summary` (`summary`).
 - `{ "type": "pong" }`: reply to a client's `{ "type": "ping" }` (the server also sends WebSocket pings every 30 s and drops dead sockets).
 
 Close codes: `4404` unknown match, `4400` invalid `since`.
@@ -104,6 +109,43 @@ The LLM (Groq, `GROQ_API_KEY`) is optional: without a key, commentary uses templ
 2. **Code answers the common questions.** Top scorer, score, best bowler, most sixes or fours, a named player's figures, target and required rate, run rate, extras, who's batting or bowling, and the result are answered from the fact sheet, so their numbers are exact. A test checks that every number in these answers occurs in the data.
 3. **Hard refusals.** Questions about careers, averages, records, other matches or seasons, and forecasts ("will they win?") are refused before any model call.
 4. **The LLM handles the long tail** with only the fact sheet, and must reply `CANNOT_ANSWER` when the facts don't cover a question. **Any reply containing a number that isn't in the fact sheet is thrown away and replaced by a refusal.** The question is passed as untrusted text inside `<question>` tags.
+
+**Innings summary (G2): three highlights, picked by code and phrased by the model.**
+- When the ball that ends an innings is committed, the simulator kicks off the summary **off the live path**: the next ball never waits for it.
+- Code picks the three moments from the stored balls:
+  - the **top scorer** (runs, balls, fours, sixes);
+  - the **best bowler** (most wickets, then fewest runs; or the tightest economy if nobody took a wicket);
+  - the **most expensive over** (its number, bowler, runs and wickets).
+
+  Boundaries and extras fill in if one of those doesn't exist. The headline gives the total and target, or the result.
+- The LLM may only **rephrase** each line. A rewrite is kept only if:
+  - it adds **no number** that isn't in the original line;
+  - it keeps **every player and team name**;
+  - it is one short sentence.
+
+  Anything else falls back to that line's template, item by item.
+- It is stored once per innings (primary key `(match_id, game, innings)`, so a second instance or a retry writes nothing) and broadcast as `{ "type": "innings_summary", summary }`. If an instance died before writing one, `GET /summaries` rebuilds it from the balls with templates, once the innings is 20 s old so it never races the LLM version.
+- The web app shows it at the top of the Live tab: "Innings break" after the first innings, "Match summary" after the second. The result stays up as "Last game" until the next game's first innings ends.
+
+## Load test
+`scripts/loadtest.mjs` (no dependencies, Node 22+) connects N fans to a match over WebSockets and checks correctness, not just throughput:
+- every fan gets every ball exactly once, in order;
+- halfway through, 20% of the fans go offline for 5 s, then reconnect with `since=<last seq>` and must catch up through replay;
+- it reports connect time, delivery latency (commit → fan), fan-out spread (first fan → last fan for the same ball) and the ball interval;
+- it exits non-zero on any gap or duplicate, or a p99 delivery time over 1 s.
+
+```bash
+npm run loadtest -- --url https://<your-app>.up.railway.app --clients 50 --duration 60
+```
+Local run (50 fans, 20 s, 10 of them churned):
+```
+fans with every ball          50/50 (20 balls replayed to reconnecting fans)
+gaps / duplicates             0 / 0
+connect → synced              p50 203 ms, p95 215 ms
+delivery (commit → fan)       p50 19 ms, p95 29 ms, p99 29 ms
+fan-out spread (first → last) p50 3 ms, max 4 ms
+PASS
+```
 
 ## Web app (`web/`)
 - **Mobile-first React app** served by the API from `web/dist`. It has a live scorecard (score, overs, run rate, target and required rate, batters at the crease, current bowler), this over's balls, and five tabs:

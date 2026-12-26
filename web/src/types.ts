@@ -5,6 +5,7 @@ export type { Scoreboard, InningsScore, BatterLine, BowlerLine } from '../../ser
 export type { Prediction, LeaderboardEntry, OverResult } from '../../server/src/predictions/repo';
 export type { Bucket, OverRef } from '../../server/src/predictions/scoring';
 export type { ChatMessageView as ChatMessage } from '../../server/src/chat/repo';
+export type { InningsSummary, Highlight } from '../../server/src/ai/summary';
 
 export interface User {
   id: number;

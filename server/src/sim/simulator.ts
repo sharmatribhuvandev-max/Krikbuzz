@@ -3,6 +3,7 @@ import { pool } from '../db/pool.js';
 import type { Ball } from '../cricket/types.js';
 import { matchEvents } from '../events.js';
 import { currentGameBalls, dueSimulations, getMatch, insertBallTx, withTransaction } from '../matches/repo.js';
+import { publishInningsSummary } from '../matches/summaries.js';
 import { leaderboard, scoreOver } from '../predictions/repo.js';
 import { finishesOver } from '../predictions/scoring.js';
 import { advance, nextDelivery, replayState } from './engine.js';
@@ -14,7 +15,7 @@ import type { Rng } from './rng.js';
  * or an admin "step" racing the automatic loop.
  */
 export async function bowlNextBall(matchId: string, rng: Rng = Math.random): Promise<Ball> {
-  const { ball, overResult } = await withTransaction(async (client) => {
+  const { ball, overResult, inningsEnded } = await withTransaction(async (client) => {
     await client.query("SELECT pg_advisory_xact_lock(hashtext('ball:' || $1))", [matchId]);
     const match = await getMatch(matchId, client);
     if (!match) throw new Error(`Unknown match ${matchId}`);
@@ -28,7 +29,7 @@ export async function bowlNextBall(matchId: string, rng: Rng = Math.random): Pro
     const overResult = finishesOver(ball, inningsEnded)
       ? await scoreOver(client, matchId, { game: ball.game, innings: ball.innings, over: ball.over })
       : null;
-    return { ball, overResult };
+    return { ball, overResult, inningsEnded };
   });
 
   // Publish only after commit, so subscribers never see a ball that could roll back.
@@ -42,6 +43,12 @@ export async function bowlNextBall(matchId: string, rng: Rng = Math.random): Pro
         )
         .catch((err) => console.error('[simulator] leaderboard broadcast failed', err));
     }
+  }
+  if (inningsEnded) {
+    // Off the live path: the next ball never waits for the summary's LLM call.
+    publishInningsSummary(matchId, ball.game, ball.innings).catch((err) =>
+      console.error('[summary]', (err as Error).message),
+    );
   }
   return ball;
 }

@@ -11,6 +11,7 @@
     "db:up": "docker compose up -d postgres redis",
     "db:migrate": "npm run migrate -w server",
     "dev:web": "npm run dev -w web",
-    "build": "npm run build -w web && npm run build -w server"
+    "build": "npm run build -w web && npm run build -w server",
+    "loadtest": "node scripts/loadtest.mjs"
   }
 }

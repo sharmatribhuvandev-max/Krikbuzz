@@ -1,4 +1,4 @@
-import type { Ball, Bucket, ChatMessage, LeaderboardEntry, MatchInfo, OverRef, Prediction, Scoreboard, User } from './types';
+import type { Ball, Bucket, ChatMessage, InningsSummary, LeaderboardEntry, MatchInfo, OverRef, Prediction, Scoreboard, User } from './types';
 
 const TOKEN_KEY = 'krikbuzz.token';
 const USER_KEY = 'krikbuzz.user';
@@ -81,6 +81,11 @@ export const endpoints = {
     api<{ open: OverRef | null; predictions: Prediction[] }>(`/matches/${encodeURIComponent(id)}/predictions`),
   predict: (id: string, body: { innings: number; over: number; bucket: Bucket }) =>
     api<{ prediction: Prediction }>(`/matches/${encodeURIComponent(id)}/predictions`, { method: 'POST', body }),
+  summaries: (id: string, game?: number) =>
+    api<{ game: number; summaries: InningsSummary[] }>(
+      `/matches/${encodeURIComponent(id)}/summaries${game ? `?game=${game}` : ''}`,
+    ),
+
   leaderboard: (id: string) =>
     api<{ leaderboard: LeaderboardEntry[]; me?: LeaderboardEntry | null }>(`/matches/${encodeURIComponent(id)}/leaderboard`),
 

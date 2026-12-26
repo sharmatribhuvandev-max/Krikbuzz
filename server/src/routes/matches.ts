@@ -2,7 +2,8 @@ import { Router, type Request } from 'express';
 import { z } from 'zod';
 import { buildScoreboard } from '../cricket/scoreboard.js';
 import { HttpError } from '../http/errors.js';
-import { ballsSince, currentGameBalls, getMatch, listMatches } from '../matches/repo.js';
+import { ballsSince, currentGame, currentGameBalls, getMatch, listMatches } from '../matches/repo.js';
+import { ensureSummaries } from '../matches/summaries.js';
 
 export const matchesRouter = Router();
 
@@ -41,4 +42,15 @@ matchesRouter.get('/:id/balls', async (req, res) => {
     return;
   }
   res.json({ balls: await ballsSince(match.id, parsed.data.since, parsed.data.limit) });
+});
+
+const gameQuery = z.object({ game: z.coerce.number().int().min(1).optional() });
+
+/** End-of-innings summaries (3 highlights each) for a game; defaults to the current one. */
+matchesRouter.get('/:id/summaries', async (req, res) => {
+  const parsed = gameQuery.safeParse(req.query);
+  if (!parsed.success) throw new HttpError(400, 'game must be a positive integer');
+  const match = await loadMatch(req);
+  const game = parsed.data.game ?? (await currentGame(match.id));
+  res.json({ game, summaries: await ensureSummaries(match.id, game) });
 });

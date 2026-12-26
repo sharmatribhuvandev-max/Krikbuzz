@@ -111,6 +111,24 @@ export async function currentGameBalls(matchId: string, db: Db = pool): Promise<
   return rows.map(toBall);
 }
 
+/** All balls of one game, oldest first. */
+export async function gameBalls(matchId: string, game: number, db: Db = pool): Promise<Ball[]> {
+  const { rows } = await db.query<BallRow>(
+    `SELECT ${BALL_COLS} FROM balls WHERE match_id = $1 AND game = $2 ORDER BY seq`,
+    [matchId, game],
+  );
+  return rows.map(toBall);
+}
+
+/** The match's latest game number (1 before the first ball). */
+export async function currentGame(matchId: string): Promise<number> {
+  const { rows } = await pool.query<{ game: number }>(
+    'SELECT COALESCE(MAX(game), 1)::int AS game FROM balls WHERE match_id = $1',
+    [matchId],
+  );
+  return rows[0].game;
+}
+
 export type NewBall = Omit<Ball, 'seq' | 'createdAt' | 'commentary'> & { commentary?: string | null };
 
 /**
