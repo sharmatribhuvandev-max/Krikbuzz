@@ -99,7 +99,14 @@ The LLM (Groq, `GROQ_API_KEY`) is optional: without a key, commentary uses templ
 4. **The LLM handles the long tail** with only the fact sheet, and must reply `CANNOT_ANSWER` when the facts don't cover a question. **Any reply containing a number that isn't in the fact sheet is thrown away and replaced by a refusal.** The question is passed as untrusted text inside `<question>` tags.
 
 ## Web app (`web/`)
-- **Mobile-first React app** served by the API from `web/dist`. It has a live scorecard (score, overs, run rate, target and required rate, batters at the crease, current bowler), this over's balls, and a ball-by-ball feed with commentary.
+- **Mobile-first React app** served by the API from `web/dist`. It has a live scorecard (score, overs, run rate, target and required rate, batters at the crease, current bowler), this over's balls, and five tabs:
+  - **Live:** ball by ball with commentary and innings dividers.
+  - **Predict:** one tap on 0–5 / 6–10 / 11+ for the open over. It moves to the next over when this one starts, and shows "you scored +10" when an over is scored.
+  - **Chat:** live log with an unread badge, 280-character counter, friendly blocked and rate-limit messages, and delete for admins.
+  - **Ask:** suggested questions, with a label on each answer: *from live match data*, *AI checked against match data*, or *can't answer*.
+  - **Leaders:** medals, plus your own rank even outside the top 20.
+
+  Admins also get pause, resume and bowl-one controls.
 - **The scorecard is computed in the browser** with the same pure `buildScoreboard` the server uses. A new ball is appended to the current game's balls, so fans don't re-fetch the scorecard on every ball.
 - **Reconnecting feed** (`web/src/live.ts`):
   - remembers the last `seq`, reconnects with `since`, and delivers each ball once and in order;

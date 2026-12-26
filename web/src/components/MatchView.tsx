@@ -1,9 +1,15 @@
-import { useMemo } from 'react';
+import { useCallback, useMemo, useRef, useState, type ReactNode } from 'react';
 import { replayState } from '../../../server/src/sim/engine';
 import { outcome, overLabel } from '../format';
 import type { FeedStatus } from '../live';
 import type { Ball, BatterLine, InningsScore, MatchInfo, Scoreboard } from '../types';
 import { useMatch } from '../useMatch';
+import { AdminBar } from './AdminBar';
+import { AskPanel } from './Ask';
+import { ChatPanel } from './Chat';
+import { Tabs } from './common';
+import { LeaderboardPanel } from './Leaderboard';
+import { PredictPanel } from './Predict';
 
 const STATUS_TEXT: Record<FeedStatus, string> = {
   connecting: 'Connecting…',
@@ -23,6 +29,11 @@ export function ConnectionPill({ status }: { status: FeedStatus }) {
 
 export function MatchView({ matchId }: { matchId: string }) {
   const m = useMatch(matchId);
+  const [unread, setUnread] = useState(0);
+  const activeTab = useRef('live');
+  const onUnread = useCallback((n: number) => {
+    if (activeTab.current !== 'chat') setUnread((u) => u + n);
+  }, []);
 
   if (m.error) {
     return (
@@ -36,11 +47,45 @@ export function MatchView({ matchId }: { matchId: string }) {
     );
   }
   if (!m.match || !m.scoreboard) return <MatchSkeleton />;
-  return <MatchBody match={m.match} scoreboard={m.scoreboard} balls={m.balls} status={m.status} />;
+
+  const tabs = (
+    <Tabs
+      label="Match centre"
+      onChange={(id) => {
+        activeTab.current = id;
+        if (id === 'chat') setUnread(0);
+      }}
+      tabs={[
+        { id: 'live', label: 'Live', content: <BallFeed balls={m.balls} /> },
+        { id: 'predict', label: 'Predict', content: <PredictPanel matchId={matchId} balls={m.balls} subscribe={m.subscribe} /> },
+        {
+          id: 'chat',
+          label: 'Chat',
+          badge: unread,
+          content: <ChatPanel matchId={matchId} subscribe={m.subscribe} status={m.status} onUnread={onUnread} />,
+        },
+        { id: 'ask', label: 'Ask', content: <AskPanel matchId={matchId} /> },
+        { id: 'leaders', label: 'Leaders', content: <LeaderboardPanel matchId={matchId} subscribe={m.subscribe} /> },
+      ]}
+    />
+  );
+  return (
+    <>
+      <MatchBody match={m.match} scoreboard={m.scoreboard} balls={m.balls} status={m.status} panels={tabs} />
+      <AdminBar matchId={matchId} />
+    </>
+  );
 }
 
 /** The match screen for a given state (pure, so it can be rendered in tests). */
-export function MatchBody(p: { match: MatchInfo; scoreboard: Scoreboard; balls: Ball[]; status: FeedStatus }) {
+export function MatchBody(p: {
+  match: MatchInfo;
+  scoreboard: Scoreboard;
+  balls: Ball[];
+  status: FeedStatus;
+  /** The tabbed panels; defaults to just the ball-by-ball feed. */
+  panels?: ReactNode;
+}) {
   return (
     <>
       <div className="match-head">
@@ -49,7 +94,7 @@ export function MatchBody(p: { match: MatchInfo; scoreboard: Scoreboard; balls: 
       </div>
       <ScoreCard match={p.match} scoreboard={p.scoreboard} balls={p.balls} />
       <ThisOver balls={p.balls} />
-      <BallFeed balls={p.balls} />
+      {p.panels ?? <BallFeed balls={p.balls} />}
       <Announcer balls={p.balls} scoreboard={p.scoreboard} />
     </>
   );
@@ -198,7 +243,7 @@ function ThisOver({ balls }: { balls: Ball[] }) {
   );
 }
 
-function BallFeed({ balls }: { balls: Ball[] }) {
+export function BallFeed({ balls }: { balls: Ball[] }) {
   const recent = balls.slice(-60).reverse();
   return (
     <section className="card feed" aria-labelledby="feed-title">

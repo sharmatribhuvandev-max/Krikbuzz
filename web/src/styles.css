@@ -499,3 +499,356 @@ button:disabled {
     transition: none !important;
   }
 }
+
+/* Tabs */
+.tabs {
+  margin-bottom: 12px;
+}
+.tablist {
+  display: flex;
+  gap: 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 4px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  margin-bottom: 12px;
+  position: sticky;
+  top: calc(56px + env(safe-area-inset-top));
+  z-index: 4;
+}
+.tablist [role='tab'] {
+  flex: 1 0 auto;
+  min-height: 40px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font-weight: 700;
+  position: relative;
+}
+.tablist [role='tab'][aria-selected='true'] {
+  background: var(--brand-2);
+  color: #fff;
+}
+.badge {
+  display: inline-block;
+  min-width: 18px;
+  margin-left: 6px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--wicket);
+  color: #fff;
+  font-size: 0.7rem;
+  line-height: 18px;
+}
+.tabpanel .predict,
+.tabpanel .chat,
+.tabpanel .ask,
+.tabpanel .board,
+.tabpanel .signin-prompt,
+.tabpanel > .empty,
+.tabpanel > p {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  padding: 16px;
+}
+
+.link-inline {
+  background: none;
+  border: 0;
+  padding: 0 4px;
+  color: var(--brand-2);
+  text-decoration: underline;
+  font-size: 0.85rem;
+}
+.signin-prompt {
+  text-align: center;
+}
+.signin-prompt .primary {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+  margin: 4px 8px 4px 0;
+}
+.notice {
+  background: #fff6d6;
+  color: #4d3a00;
+  border-radius: 10px;
+  padding: 10px 12px;
+  margin: 0 0 12px;
+  font-weight: 600;
+}
+.subhead {
+  font-size: 0.95rem;
+  margin: 18px 0 8px;
+}
+.tag {
+  display: inline-block;
+  font-size: 0.75rem;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--line);
+  color: var(--ink);
+  white-space: nowrap;
+}
+.tag-win {
+  background: #d9f5e3;
+  color: #0b5a33;
+}
+.tag-near {
+  background: #fff1c7;
+  color: #6b4e00;
+}
+.tag-miss,
+.tag-wait,
+.tag-refusal {
+  background: var(--line);
+  color: var(--muted);
+}
+.tag-data {
+  background: #d9f5e3;
+  color: #0b5a33;
+}
+.tag-llm {
+  background: #e6ddff;
+  color: #3f2391;
+}
+
+/* Predictions */
+.buckets {
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+.buckets legend {
+  font-size: 1rem;
+  margin-bottom: 10px;
+}
+.bucket-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+.bucket {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  min-height: 64px;
+  border: 2px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg);
+  color: var(--ink);
+  font-size: 1.3rem;
+  font-weight: 800;
+}
+.bucket small {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+.bucket.picked {
+  border-color: var(--brand-2);
+  background: var(--brand-2);
+  color: #fff;
+}
+.bucket.picked small {
+  color: #e2f5ec;
+}
+.buckets:disabled .bucket:not(.picked) {
+  opacity: 0.5;
+}
+.buckets .hint {
+  margin: 10px 0 0;
+}
+.plist {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.plist li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+}
+.plist li .tag {
+  margin-left: auto;
+}
+
+/* Leaderboard */
+.board {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-variant-numeric: tabular-nums;
+}
+.board th,
+.board td {
+  padding: 9px 6px;
+  text-align: right;
+  border-top: 1px solid var(--line);
+}
+.board thead th {
+  border-top: 0;
+  font-size: 0.75rem;
+  color: var(--muted);
+  font-weight: 600;
+}
+.board th[scope='row'],
+.board thead th:nth-child(2) {
+  text-align: left;
+}
+.board td:first-child,
+.board thead th:first-child {
+  text-align: center;
+  width: 40px;
+}
+.board tr.me {
+  background: #fff6d6;
+  color: #33270a;
+}
+
+/* Chat */
+.chat {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.chat-scroll {
+  height: min(52vh, 460px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-right: 4px;
+}
+.chat-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.chat-list li {
+  background: var(--bg);
+  border-radius: 12px;
+  padding: 8px 12px;
+  max-width: 88%;
+}
+.chat-list li.mine {
+  margin-left: auto;
+  background: #dff3e8;
+  color: #10281d;
+}
+.chat-list p {
+  margin: 2px 0 0;
+  overflow-wrap: anywhere;
+}
+.chat-meta {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  font-size: 0.8rem;
+}
+.chat-meta time {
+  color: var(--muted);
+}
+.chat-list li.mine .chat-meta time {
+  color: #4a6355;
+}
+.chat-form,
+.ask-form {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.chat-form input,
+.ask-form input {
+  flex: 1;
+  min-width: 0;
+}
+.count {
+  font-size: 0.75rem;
+  color: var(--muted);
+  min-width: 26px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.count.warn {
+  color: var(--wicket);
+  font-weight: 700;
+}
+
+/* Ask */
+.suggestions {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 10px 0;
+  scrollbar-width: none;
+}
+.suggestion {
+  flex: 0 0 auto;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--ink);
+  border-radius: 999px;
+  padding: 6px 12px;
+  font-size: 0.85rem;
+  min-height: 36px;
+}
+.qa-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 14px;
+}
+.qa-list .q {
+  font-weight: 700;
+  margin: 0 0 4px;
+}
+.qa-list .a {
+  margin: 0 0 6px;
+}
+.qa-list .a.refusal {
+  color: var(--muted);
+}
+
+/* Admin */
+.admin {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.9rem;
+}
+.admin button {
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--ink);
+  border-radius: 8px;
+  padding: 6px 12px;
+  min-height: 36px;
+}
+
+@media (prefers-color-scheme: dark) {
+  .notice,
+  .board tr.me {
+    background: #3a3112;
+    color: #fff0c2;
+  }
+  .chat-list li.mine {
+    background: #17402c;
+    color: #e3f6ea;
+  }
+  .chat-list li.mine .chat-meta time {
+    color: #a7c9b5;
+  }
+}

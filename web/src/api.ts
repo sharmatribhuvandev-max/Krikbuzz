@@ -1,4 +1,4 @@
-import type { Ball, MatchInfo, Scoreboard, User } from './types';
+import type { Ball, Bucket, ChatMessage, LeaderboardEntry, MatchInfo, OverRef, Prediction, Scoreboard, User } from './types';
 
 const TOKEN_KEY = 'krikbuzz.token';
 const USER_KEY = 'krikbuzz.user';
@@ -76,4 +76,28 @@ export const endpoints = {
   currentGameBalls: (id: string) => api<{ balls: Ball[] }>(`/matches/${encodeURIComponent(id)}/balls?game=current`),
   ballsSince: (id: string, since: number) =>
     api<{ balls: Ball[] }>(`/matches/${encodeURIComponent(id)}/balls?since=${since}`),
+
+  predictions: (id: string) =>
+    api<{ open: OverRef | null; predictions: Prediction[] }>(`/matches/${encodeURIComponent(id)}/predictions`),
+  predict: (id: string, body: { innings: number; over: number; bucket: Bucket }) =>
+    api<{ prediction: Prediction }>(`/matches/${encodeURIComponent(id)}/predictions`, { method: 'POST', body }),
+  leaderboard: (id: string) =>
+    api<{ leaderboard: LeaderboardEntry[]; me?: LeaderboardEntry | null }>(`/matches/${encodeURIComponent(id)}/leaderboard`),
+
+  chat: (id: string) => api<{ messages: ChatMessage[] }>(`/matches/${encodeURIComponent(id)}/chat?limit=50`),
+  sendChat: (id: string, text: string) =>
+    api<{ message: ChatMessage }>(`/matches/${encodeURIComponent(id)}/chat`, { method: 'POST', body: { text } }),
+  deleteChat: (id: string, messageId: number) =>
+    api<void>(`/matches/${encodeURIComponent(id)}/chat/${messageId}`, { method: 'DELETE' }),
+
+  ask: (id: string, question: string) =>
+    api<{ answer: string; source: 'data' | 'llm' | 'refusal' }>(`/matches/${encodeURIComponent(id)}/ask`, {
+      method: 'POST',
+      body: { question },
+    }),
+  simulate: (id: string, action: 'step' | 'start' | 'pause') =>
+    api<{ simulation: { running: boolean; intervalMs: number } }>(`/matches/${encodeURIComponent(id)}/simulate`, {
+      method: 'POST',
+      body: { action },
+    }),
 };
