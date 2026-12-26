@@ -2,13 +2,30 @@
 
 A real-time cricket match centre: live scoreboard, ball-by-ball feed, over predictions, leaderboard, fan chat and "Ask the match", driven by an always-live simulated match (`demo`).
 
-> Work in progress. See [docs/ROADMAP.md](docs/ROADMAP.md) for the build plan.
+**Live:** https://krikbuzzserver-production-5107e489.up.railway.app (the `demo` match is always on; open it on your phone and add it to your Home Screen)
+
+- **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md):** the architecture diagram, plus walkthrough answers on reconnect replay, how the AI is kept from inventing stats, and what breaks first at 100,000 fans.
+- **[docs/DEPLOY.md](docs/DEPLOY.md):** deployment (Railway), every environment variable, and the two-instance stack.
+
+| Requirement | Where |
+|---|---|
+| M1 auth and roles | [Auth and roles](#auth-and-roles) |
+| M2 live feed and scorecard | [Data model and scoring](#data-model-and-scoring), [Ball simulator](#ball-simulator) |
+| M3 realtime and reconnect replay | [Realtime](#realtime-websocket-at-wsmatchididsinceseq), [Load test](#load-test) |
+| M4 predictions and leaderboard | [Predictions and leaderboard](#predictions-and-leaderboard) |
+| M5 fan chat | [Fan chat](#fan-chat) |
+| M6 AI commentary and Ask | [AI](#ai-commentary-and-ask-the-match) |
+| M7 product quality | [Web app](#web-app-web) |
+| G1 2 instances with Redis | [Realtime](#realtime-websocket-at-wsmatchididsinceseq), [docs/DEPLOY.md](docs/DEPLOY.md) |
+| G2 innings summary | [AI](#ai-commentary-and-ask-the-match) |
+| Bonus: wicket push, offline PWA, voice Ask | [Bonus features](#bonus-features) |
 
 ## Stack
 - **API + WebSocket hub:** Node 24, TypeScript, Express, `ws`
 - **Storage:** Postgres (users, balls, predictions, chat), the source of truth; Redis pub/sub for multi-instance fan-out
 - **Web:** React 19, bundled with esbuild, mobile-first (served by the API, so one service to deploy)
-- **AI:** Groq LLM for commentary, Q&A and moderation, with deterministic fallbacks
+- **AI:** any OpenAI-compatible LLM (Groq, Gemini or OpenRouter) for commentary, Q&A, summaries and moderation, with deterministic fallbacks
+- **PWA:** service worker for the offline scorecard and Web Push wicket alerts (VAPID, `web-push`)
 
 ## Run locally
 ```bash
@@ -93,7 +110,11 @@ Or run the production setup: `docker compose --profile full up -d --build` puts 
 - Blocked messages get `422` and are stored hidden, with the reason and which layer blocked them, for review.
 
 ## AI: commentary and "Ask the match"
-The LLM (Groq, `GROQ_API_KEY`) is optional: without a key, commentary uses templates and Ask answers from the scorecard alone. Every AI path is built so the model **cannot put a number in front of a fan that isn't in our stored data**.
+The LLM is optional: without a key, commentary uses templates and Ask answers from the scorecard alone.
+
+Any OpenAI-compatible provider works. Set `LLM_PROVIDER` to `groq` (the default), `gemini` or `openrouter`, plus `LLM_API_KEY`, and optionally `LLM_MODEL`. You can also use `LLM_BASE_URL` for any other endpoint. `GROQ_API_KEY` on its own still works.
+
+ Every AI path is built so the model **cannot put a number in front of a fan that isn't in our stored data**.
 
 **Commentary: one line per ball, never blocking the feed.**
 - The ball is committed and published first. `CommentaryWorker` picks it up afterwards (bounded concurrency and queue), stores the line on the ball row, and broadcasts `{ "type": "commentary", seq, text }`. A replay (`/balls`, `since`) includes the stored line.
@@ -137,6 +158,16 @@ The LLM (Groq, `GROQ_API_KEY`) is optional: without a key, commentary uses templ
 ```bash
 npm run loadtest -- --url https://<your-app>.up.railway.app --clients 50 --duration 60
 ```
+**Against the live Railway deployment** (Singapore region, one instance, run from India):
+
+| Run | Fans | Churned | Every ball to every fan | Gaps / duplicates | Delivery p50 / p99 |
+|---|---|---|---|---|---|
+| 1 | 50 | 10 | 50/50 | 0 / 0 | 132 / 232 ms |
+| 2 | 100 | 50 | 100/100 (151 replayed) | 0 / 0 | 95 / 238 ms |
+| 3 | 100 | 50 | 100/100 (200 replayed) | 0 / 0 | 107 / 253 ms |
+
+The script corrects for clock offset: it measures the round trip and calibrates against the fastest delivery. The local machine's clock was about 1 s off Railway's. An earlier live run caught one duplicate during a reconnect, which led to the per-connection "last seq sent" check in the hub (see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)).
+
 Local run (50 fans, 20 s, 10 of them churned):
 ```
 fans with every ball          50/50 (20 balls replayed to reconnecting fans)
@@ -146,6 +177,19 @@ delivery (commit → fan)       p50 19 ms, p95 29 ms, p99 29 ms
 fan-out spread (first → last) p50 3 ms, max 4 ms
 PASS
 ```
+
+## Bonus features
+- **Wicket push notifications.** Tap **Wicket alerts** on the match screen. When a wicket falls, the phone shows `WICKET! <batter> <how out>` with the score, even if the app is closed.
+  - It uses Web Push (VAPID). The keys come from `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` if set; otherwise they're generated once and stored in Postgres.
+  - Only the instance that bowled the ball sends, off the live path.
+  - Subscriptions must point at a real browser push service, which prevents SSRF. Expired ones (404 or 410) are removed.
+  - On iPhone it works once the app is added to the Home Screen; the app says so.
+- **Offline PWA.** The app installs to the Home Screen.
+  - With no network it opens to the last saved scorecard, with an "offline" note, and catches up through `since` when the network returns.
+  - The service worker caches only match data and the app shell. Predictions, chat, the leaderboard and gap fills always go to the network.
+- **Voice Ask.** Tap the mic in **Ask**, speak your question (`en-IN`), and the answer is read back. Spoken questions go through the same grounding as typed ones.
+
+Endpoints: `GET /api/push/key` returns `{ publicKey }`. `POST /api/matches/:id/push` takes `{ subscription }` and returns 201. `DELETE /api/matches/:id/push` takes `{ endpoint }` and returns 204.
 
 ## Web app (`web/`)
 - **Mobile-first React app** served by the API from `web/dist`. It has a live scorecard (score, overs, run rate, target and required rate, batters at the crease, current bowler), this over's balls, and five tabs:

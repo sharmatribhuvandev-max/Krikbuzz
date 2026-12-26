@@ -10,6 +10,7 @@ import { chatRouter } from './routes/chat.js';
 import type { RateLimiter } from './chat/rateLimit.js';
 import { matchesRouter } from './routes/matches.js';
 import { predictionsRouter } from './routes/predictions.js';
+import { pushKeyRouter, pushRouter } from './routes/push.js';
 import { simulateRouter } from './routes/simulate.js';
 
 export interface AppOptions {
@@ -38,6 +39,8 @@ export function createApp(opts: AppOptions = {}) {
   app.use('/api/matches/:id/simulate', simulateRouter);
   app.use('/api/matches/:id/chat', chatRouter(opts.chatLimiter));
   app.use('/api/matches/:id/ask', askRouter(opts.askLimiter));
+  app.use('/api/matches/:id/push', pushRouter);
+  app.use('/api/push', pushKeyRouter);
   app.use('/api/matches/:id', predictionsRouter);
   app.use('/api/matches', matchesRouter);
 
@@ -48,9 +51,21 @@ export function createApp(opts: AppOptions = {}) {
   // The built web app (web/dist), with client-side routes falling back to index.html.
   const webDist = fileURLToPath(new URL('../../web/dist/', import.meta.url));
   if (existsSync(webDist)) {
-    app.use(express.static(webDist, { index: 'index.html', maxAge: '1h' }));
+    // Assets are versioned (?v=<build>) so they can be cached; the page, the service worker
+    // and the manifest must always be revalidated, or phones would keep an old app.
+    const noCache = (path: string) => /(index\.html|sw\.js|manifest\.webmanifest)$/.test(path);
+    app.use(
+      express.static(webDist, {
+        index: 'index.html',
+        maxAge: '1h',
+        setHeaders: (res, path) => {
+          if (noCache(path)) res.setHeader('Cache-Control', 'no-cache');
+        },
+      }),
+    );
     app.use((req, res, next) => {
       if (req.method !== 'GET' || req.path.startsWith('/ws')) return next();
+      res.setHeader('Cache-Control', 'no-cache');
       res.sendFile('index.html', { root: webDist });
     });
   }

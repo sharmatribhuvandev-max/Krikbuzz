@@ -20,6 +20,12 @@ interface Fan {
   alive: boolean;
   /** While replaying, live traffic is queued here instead of sent. */
   pending: { seq: number | null; data: string }[] | null;
+  /**
+   * Highest ball seq sent to this fan. A ball's live event can arrive after the fan's
+   * replay already read it from storage (commit, replay, then the event lands), so every
+   * ball send checks this: each fan gets each ball exactly once.
+   */
+  sentSeq: number | null;
 }
 
 /** Per-match ordering state: the last seq dispatched and a promise chain that serialises dispatch. */
@@ -102,8 +108,17 @@ export class Hub {
   private broadcast(ch: MatchChannel, seq: number | null, data: string) {
     for (const fan of ch.fans) {
       if (fan.pending) fan.pending.push({ seq, data });
-      else this.send(fan, data);
+      else this.sendBall(fan, seq, data);
     }
+  }
+
+  /** Sends a message; for a ball (seq set), only if this fan hasn't had it yet. */
+  private sendBall(fan: Fan, seq: number | null, data: string) {
+    if (seq !== null) {
+      if (fan.sentSeq !== null && seq <= fan.sentSeq) return;
+      fan.sentSeq = seq;
+    }
+    this.send(fan, data);
   }
 
   private send(fan: Fan, data: string) {
@@ -119,7 +134,7 @@ export class Hub {
     const matchId = url.searchParams.get('matchId') ?? '';
     // Handlers go on before any await: a message or close arriving during the lookups
     // below must not be lost (a missed close would leak the fan).
-    const fan: Fan = { ws, matchId, alive: true, pending: [] };
+    const fan: Fan = { ws, matchId, alive: true, pending: [], sentSeq: null };
     let closed = false;
     ws.on('pong', () => (fan.alive = true));
     ws.on('close', () => {
@@ -138,6 +153,7 @@ export class Hub {
       ws.close(4400, 'since must be a non-negative integer');
       return;
     }
+    fan.sentSeq = since; // the fan already has everything up to `since`
     // Also validates the match. Any ball at or below this seq is already committed, so the
     // replay below covers it even if its live event is dropped as a duplicate.
     const storedSeq = matchId ? await getLastSeq(matchId) : null;
@@ -155,7 +171,7 @@ export class Hub {
     if (since !== null) {
       for (;;) {
         const page = await ballsSince(matchId, replayedTo, REPLAY_PAGE);
-        for (const b of page) this.send(fan, ballMessage(matchId, b));
+        for (const b of page) this.sendBall(fan, b.seq, ballMessage(matchId, b));
         if (page.length) replayedTo = page[page.length - 1].seq;
         if (page.length < REPLAY_PAGE || ws.readyState !== WebSocket.OPEN) break;
       }
@@ -164,15 +180,10 @@ export class Hub {
     // Go live: flush what arrived during the replay, minus anything already replayed.
     const queued = fan.pending ?? [];
     fan.pending = null;
-    let lastSeq = since === null ? null : replayedTo;
-    for (const item of queued) {
-      if (item.seq !== null && lastSeq !== null && item.seq <= lastSeq) continue;
-      if (item.seq !== null) lastSeq = item.seq;
-      this.send(fan, item.data);
-    }
+    for (const item of queued) this.sendBall(fan, item.seq, item.data);
     this.send(
       fan,
-      JSON.stringify({ type: 'synced', matchId, seq: since === null ? ch.lastSeq : lastSeq, instance: INSTANCE }),
+      JSON.stringify({ type: 'synced', matchId, seq: since === null ? ch.lastSeq : fan.sentSeq, instance: INSTANCE }),
     );
   }
 

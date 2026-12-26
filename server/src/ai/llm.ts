@@ -17,16 +17,21 @@ export interface LlmClient {
   complete(messages: ChatMessage[], opts?: CompleteOptions): Promise<string>;
 }
 
-/** Groq's OpenAI-compatible chat completions API. */
-export class GroqClient implements LlmClient {
+/**
+ * Any OpenAI-compatible chat completions API: Groq, Gemini, OpenRouter, or a custom base URL.
+ * JSON mode is only requested from providers known to support it; replies are parsed
+ * leniently either way (parseJsonObject).
+ */
+export class OpenAiCompatibleClient implements LlmClient {
   readonly name: string;
 
   constructor(
     private readonly apiKey: string,
     private readonly model = 'llama-3.1-8b-instant',
     private readonly baseUrl = 'https://api.groq.com/openai/v1',
+    private readonly opts: { provider?: string; jsonMode?: boolean } = {},
   ) {
-    this.name = `groq:${model}`;
+    this.name = `${opts.provider ?? 'groq'}:${model}`;
   }
 
   private cooldownUntil = 0;
@@ -42,7 +47,7 @@ export class GroqClient implements LlmClient {
         messages,
         max_tokens: opts.maxTokens ?? 200,
         temperature: opts.temperature ?? 0,
-        ...(opts.json ? { response_format: { type: 'json_object' } } : {}),
+        ...(opts.json && (this.opts.jsonMode ?? true) ? { response_format: { type: 'json_object' } } : {}),
       }),
       signal: AbortSignal.timeout(opts.timeoutMs ?? 5000),
     });
@@ -63,7 +68,8 @@ let current: LlmClient | null | undefined;
 /** The configured LLM, or null when no API key is set (features fall back to rules/templates). */
 export function getLlm(): LlmClient | null {
   if (current === undefined) {
-    current = config.groqApiKey ? new GroqClient(config.groqApiKey, config.groqModel) : null;
+    const { apiKey, baseUrl, model, provider, jsonMode } = config.llm;
+    current = apiKey ? new OpenAiCompatibleClient(apiKey, model, baseUrl.replace(/\/$/, ''), { provider, jsonMode }) : null;
   }
   return current;
 }

@@ -6,11 +6,25 @@ import * as esbuild from 'esbuild';
 const root = fileURLToPath(new URL('..', import.meta.url));
 const out = `${root}dist`;
 const watch = process.argv.includes('--watch');
+// One id per build, shared by the page's asset URLs and the service worker's precache list.
+const build = Date.now().toString(36);
 
 async function writeHtml() {
   const html = await readFile(`${root}public/index.html`, 'utf8');
-  await writeFile(`${out}/index.html`, html.replaceAll('__BUILD__', Date.now().toString(36)));
+  await writeFile(`${out}/index.html`, html.replaceAll('__BUILD__', build));
 }
+
+// The service worker lives at /sw.js so its scope covers the whole app.
+const swOptions = {
+  entryPoints: [`${root}src/sw.ts`],
+  outfile: `${out}/sw.js`,
+  bundle: true,
+  format: 'iife',
+  target: ['es2022', 'safari16'],
+  minify: !watch,
+  define: { __BUILD__: JSON.stringify(build) },
+  logLevel: 'info',
+};
 
 await rm(out, { recursive: true, force: true });
 await mkdir(out, { recursive: true });
@@ -33,7 +47,8 @@ const options = {
 if (watch) {
   const ctx = await esbuild.context(options);
   await ctx.watch();
+  await esbuild.build(swOptions);
   console.log('Watching web/src. Run the API (npm run dev) and open http://localhost:4000');
 } else {
-  await esbuild.build(options);
+  await Promise.all([esbuild.build(options), esbuild.build(swOptions)]);
 }

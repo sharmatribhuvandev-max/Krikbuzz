@@ -5,6 +5,7 @@ import type { FeedStatus } from '../live';
 import type { Ball, BatterLine, InningsScore, MatchInfo, Scoreboard } from '../types';
 import { useMatch } from '../useMatch';
 import { InningsSummaries, useSummaries } from './Summaries';
+import { WicketAlerts } from './WicketAlerts';
 import { AdminBar } from './AdminBar';
 import { AskPanel } from './Ask';
 import { ChatPanel } from './Chat';
@@ -84,7 +85,14 @@ export function MatchView({ matchId }: { matchId: string }) {
   );
   return (
     <>
-      <MatchBody match={m.match} scoreboard={m.scoreboard} balls={m.balls} status={m.status} panels={tabs} />
+      <MatchBody
+        match={m.match}
+        scoreboard={m.scoreboard}
+        balls={m.balls}
+        status={m.status}
+        panels={tabs}
+        actions={<WicketAlerts matchId={matchId} />}
+      />
       <AdminBar matchId={matchId} />
     </>
   );
@@ -98,6 +106,8 @@ export function MatchBody(p: {
   status: FeedStatus;
   /** The tabbed panels; defaults to just the ball-by-ball feed. */
   panels?: ReactNode;
+  /** Extra controls in the header (the wicket alerts toggle). */
+  actions?: ReactNode;
 }) {
   return (
     <>
@@ -105,6 +115,12 @@ export function MatchBody(p: {
         <h1>{p.match.title}</h1>
         <ConnectionPill status={p.status} />
       </div>
+      {p.actions}
+      {p.status === 'offline' && (
+        <p className="offline-note" role="status">
+          You're offline. This is the last score saved on this device; it catches up as soon as you're back.
+        </p>
+      )}
       <ScoreCard match={p.match} scoreboard={p.scoreboard} balls={p.balls} />
       <ThisOver balls={p.balls} />
       {p.panels ?? <BallFeed balls={p.balls} />}

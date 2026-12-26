@@ -8,6 +8,7 @@ import { pool } from './db/pool.js';
 import { matchEvents } from './events.js';
 import { startFanout } from './realtime/fanout.js';
 import { Hub } from './realtime/hub.js';
+import { WicketNotifier } from './push/push.js';
 import { SimulationRunner } from './sim/simulator.js';
 
 async function main() {
@@ -27,12 +28,16 @@ async function main() {
   const commentary = new CommentaryWorker(matchEvents).start();
   console.log(`LLM: ${getLlm()?.name ?? 'none (template commentary, rule-based answers)'}`);
 
+  // Web push for wickets (bonus), also off the live path.
+  const wickets = new WicketNotifier(matchEvents).start();
+
   const simulator = new SimulationRunner();
   if (config.simulatorEnabled) simulator.start();
 
   const shutdown = async () => {
     await simulator.stop();
     commentary.stop();
+    wickets.stop();
     hub.close();
     await fanout.close();
     server.close(() => pool.end().finally(() => process.exit(0)));

@@ -1,5 +1,6 @@
 import { useRef, useState, type FormEvent } from 'react';
 import { endpoints } from '../api';
+import { speak, useVoiceInput } from '../voice';
 import { errorText } from './common';
 
 export const SUGGESTIONS = ['Who is the top scorer?', "What's the score?", 'Who is the best bowler?', 'What do they need to win?', "Who's batting?"];
@@ -50,7 +51,9 @@ export function AskPanel({ matchId }: { matchId: string }) {
   const [busy, setBusy] = useState(false);
   const nextId = useRef(1);
 
-  async function ask(q: string) {
+  const voice = useVoiceInput((text) => void ask(text, true));
+
+  async function ask(q: string, byVoice = false) {
     const text = q.trim();
     if (!text || busy) return;
     const id = nextId.current++;
@@ -60,6 +63,7 @@ export function AskPanel({ matchId }: { matchId: string }) {
     try {
       const res = await endpoints.ask(matchId, text);
       setItems((prev) => prev.map((x) => (x.id === id ? { ...x, answer: res.answer, source: res.source } : x)));
+      if (byVoice) speak(res.answer); // asked out loud, answered out loud
     } catch (err) {
       setItems((prev) => prev.map((x) => (x.id === id ? { ...x, error: errorText(err) } : x)));
     } finally {
@@ -87,10 +91,31 @@ export function AskPanel({ matchId }: { matchId: string }) {
           placeholder="Ask the match…"
           autoComplete="off"
         />
+        {voice.supported && (
+          <button
+            type="button"
+            className={`mic${voice.listening ? ' listening' : ''}`}
+            onClick={voice.listening ? voice.stop : voice.start}
+            disabled={busy}
+            aria-pressed={voice.listening}
+            aria-label={voice.listening ? 'Stop listening' : 'Ask by voice'}
+            title={voice.listening ? 'Stop listening' : 'Ask by voice'}
+          >
+            <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+              <path
+                fill="currentColor"
+                d="M12 14a3 3 0 0 0 3-3V5a3 3 0 1 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2Z"
+              />
+            </svg>
+          </button>
+        )}
         <button className="primary" type="submit" disabled={busy || !question.trim()}>
           Ask
         </button>
       </form>
+      <p className="voice-status" role="status" aria-live="polite">
+        {voice.listening ? 'Listening… ask your question.' : voice.error}
+      </p>
       <div className="suggestions" aria-label="Suggested questions">
         {SUGGESTIONS.map((s) => (
           <button key={s} type="button" className="suggestion" onClick={() => void ask(s)} disabled={busy}>

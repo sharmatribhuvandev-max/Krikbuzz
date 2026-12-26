@@ -173,6 +173,30 @@ describe('WebSocket hub', () => {
     client.close();
   });
 
+  it("doesn't resend a replayed ball whose live event arrives after the fan went live", async () => {
+    // Another fan is already watching, so the match channel exists with the older last seq.
+    const watcher = await TestClient.open(node.port, 'matchId=demo');
+    await watcher.waitFor((c) => c.messages.some((m) => m.type === 'synced'));
+    // Ball committed; its event is still on its way (e.g. through Redis) when the fan connects.
+    const base = (await getLastSeq('demo'))!;
+    const late = await insertBall('demo', {
+      game: 1, innings: 1, over: 0, ballInOver: 1, batter: 'X', bowler: 'Y',
+      runsBat: 2, extras: 0, extraType: null, isWicket: false, wicketKind: null,
+    });
+    const client = await TestClient.open(node.port, `matchId=demo&since=${base}`);
+    await client.waitFor((c) => c.messages.some((m) => m.type === 'synced'));
+    assert.deepEqual(client.seqs, [late.seq], 'replayed from storage');
+
+    matchEvents.emitBall('demo', late); // the late live event
+    const next = await bowlNextBall('demo');
+    await client.waitFor((c) => c.seqs.includes(next.seq));
+    assert.deepEqual(client.seqs, [late.seq, next.seq], 'each ball exactly once');
+    await watcher.waitFor((c) => c.seqs.includes(next.seq));
+    assert.deepEqual(watcher.seqs, [late.seq, next.seq], 'the live fan still gets the late ball once');
+    client.close();
+    watcher.close();
+  });
+
   it('answers application-level pings', async () => {
     const client = await TestClient.open(node.port, 'matchId=demo');
     client.ws.send('{"type":"ping"}');

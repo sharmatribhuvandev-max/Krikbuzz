@@ -32,6 +32,9 @@ services:
       JWT_SECRET: ${JWT_SECRET:-local-full-stack-secret-change-me}
       ADMIN_EMAILS: ${ADMIN_EMAILS:-admin@krikbuzz.dev}
       GROQ_API_KEY: ${GROQ_API_KEY:-}
+      LLM_PROVIDER: ${LLM_PROVIDER:-groq}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_MODEL: ${LLM_MODEL:-}
     depends_on:
       postgres:
         condition: service_healthy

@@ -15,8 +15,12 @@ On start, every instance:
 | `JWT_SECRET` | yes | Long random string. The server refuses to start in production without it. |
 | `ADMIN_EMAILS` | yes | Comma-separated. These emails get the admin role on signup (to start and stop the simulation). |
 | `REDIS_URL` | for 2+ instances | Cross-instance fan-out and shared chat rate limits. Without it, one instance works on its own. |
-| `GROQ_API_KEY` | recommended | Enables LLM commentary, answers and moderation. Without it, templates and rule-based answers are used. |
-| `GROQ_MODEL` | no | Default `llama-3.1-8b-instant`. |
+| `LLM_PROVIDER` | no | `groq` (default), `gemini`, `openrouter`, or `custom` (with `LLM_BASE_URL`). |
+| `LLM_API_KEY` | recommended | Key for that provider. It enables LLM commentary, answers, summaries and moderation; without it, templates and rule-based answers are used. `GROQ_API_KEY` also works for Groq. |
+| `LLM_MODEL` | no | Defaults: Groq `llama-3.1-8b-instant`, Gemini `gemini-flash-lite-latest`, OpenRouter `meta-llama/llama-3.1-8b-instruct`. |
+| `LLM_BASE_URL` | no | Any other OpenAI-compatible endpoint. |
+| `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` | no | Web Push keys for wicket alerts. If unset, a pair is generated once and stored in Postgres. |
+| `VAPID_SUBJECT` | no | Contact for push services, e.g. `mailto:you@example.com`. |
 | `PORT` | no | Default 4000. Most platforms inject it. |
 | `TRUST_PROXY` | no | Number of proxy hops in front (default 1), so rate limits see the real client IP. |
 | `SIMULATOR` | no | `off` on instances that must never bowl. |
@@ -34,7 +38,8 @@ On start, every instance:
    REDIS_URL    = ${{Redis.REDIS_URL}}
    JWT_SECRET   = <a long random string>
    ADMIN_EMAILS = <your email>
-   GROQ_API_KEY = <your Groq key>
+   LLM_PROVIDER = groq | gemini | openrouter
+   LLM_API_KEY  = <your key for that provider>
    ```
 4. **Settings → Networking → Generate Domain**. The live link is `https://<name>.up.railway.app`.
 5. Sign up with the admin email. The demo match is already live; the admin bar can pause or resume it, or change its speed.

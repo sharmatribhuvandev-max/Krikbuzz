@@ -28,15 +28,17 @@ const pct = (xs, p) => {
 };
 const ms = (n) => (Number.isFinite(n) ? `${Math.round(n)} ms` : 'n/a');
 
-// Server clock offset (from the Date header), so delivery latency is fair against a remote host.
-async function clockOffset() {
-  const t0 = Date.now();
-  const res = await fetch(`${url}/api/health`);
-  const t1 = Date.now();
-  const server = Date.parse(res.headers.get('date') ?? '');
-  if (!res.ok) throw new Error(`health check failed: HTTP ${res.status}`);
-  // The Date header has 1 s resolution: good enough to catch a skewed clock, not to correct ms.
-  return Number.isFinite(server) ? Math.max(0, Math.abs(server - (t0 + t1) / 2) - 1000) : 0;
+// Round trip to the server (best of 5), used to correct for a skewed local clock.
+async function roundTrip() {
+  let best = Infinity;
+  for (let i = 0; i < 5; i++) {
+    const t0 = performance.now();
+    const res = await fetch(`${url}/api/health`);
+    await res.text();
+    if (!res.ok) throw new Error(`health check failed: HTTP ${res.status}`);
+    best = Math.min(best, performance.now() - t0);
+  }
+  return best;
 }
 
 class Fan {
@@ -98,8 +100,7 @@ const received = [];
 
 async function main() {
   console.log(`Load test: ${clients} fans on "${matchId}" at ${url} for ${durationMs / 1000}s (churn ${Math.round(churn * 100)}%)`);
-  const skew = await clockOffset();
-  if (skew > 0) console.log(`! local clock is ~${Math.round(skew)} ms off the server's: delivery latency is approximate`);
+  const rtt = await roundTrip();
 
   const res = await fetch(`${url}/api/matches/${encodeURIComponent(matchId)}`);
   if (!res.ok) throw new Error(`match ${matchId}: HTTP ${res.status}`);
@@ -131,7 +132,13 @@ async function main() {
   // Live delivery: commit time -> fan. Replays after a reconnect are correct but late by design.
   const live = received.filter((r) => !r.replay);
   const replayed = received.length - live.length;
-  const latency = live.map((r) => r.at - r.createdAt);
+  // Latency = our receive time minus the server's commit time, which mixes in any offset
+  // between the two clocks. The fastest delivery can't beat half a round trip, so if the
+  // raw minimum is off from that, the difference is clock offset and is taken out.
+  const raw = live.map((r) => r.at - r.createdAt);
+  const offset = raw.length ? Math.min(...raw) - rtt / 2 : 0;
+  const corrected = Math.abs(offset) > 50;
+  const latency = corrected ? raw.map((l) => l - offset) : raw;
   const bySeq = new Map();
   for (const r of live) bySeq.set(r.seq, [...(bySeq.get(r.seq) ?? []), r.at]);
   const spread = [...bySeq.values()].filter((ts) => ts.length > 1).map((ts) => Math.max(...ts) - Math.min(...ts));
@@ -148,6 +155,8 @@ async function main() {
   console.log(`fans with every ball          ${complete}/${clients}${replayed ? ` (${replayed} balls replayed to reconnecting fans)` : ''}`);
   console.log(`gaps / duplicates             ${gaps} / ${dupes}`);
   console.log(`connect → synced              p50 ${ms(pct(connect, 0.5))}, p95 ${ms(pct(connect, 0.95))}`);
+  console.log(`round trip to server          ${ms(rtt)}`);
+  if (corrected) console.log(`local clock offset            ${ms(offset)} (corrected below)`);
   console.log(`delivery (commit → fan)       p50 ${ms(pct(latency, 0.5))}, p95 ${ms(pct(latency, 0.95))}, p99 ${ms(pct(latency, 0.99))}`);
   console.log(`fan-out spread (first → last) p50 ${ms(pct(spread, 0.5))}, max ${ms(Math.max(...spread))}`);
   if (instances.size) console.log(`instances serving fans        ${[...instances].join(', ')}`);

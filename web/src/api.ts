@@ -81,6 +81,12 @@ export const endpoints = {
     api<{ open: OverRef | null; predictions: Prediction[] }>(`/matches/${encodeURIComponent(id)}/predictions`),
   predict: (id: string, body: { innings: number; over: number; bucket: Bucket }) =>
     api<{ prediction: Prediction }>(`/matches/${encodeURIComponent(id)}/predictions`, { method: 'POST', body }),
+  pushKey: () => api<{ publicKey: string }>('/push/key'),
+  pushSubscribe: (id: string, subscription: PushSubscriptionJSON) =>
+    api<{ subscribed: boolean }>(`/matches/${encodeURIComponent(id)}/push`, { method: 'POST', body: { subscription } }),
+  pushUnsubscribe: (id: string, endpoint: string) =>
+    api<void>(`/matches/${encodeURIComponent(id)}/push`, { method: 'DELETE', body: { endpoint } }),
+
   summaries: (id: string, game?: number) =>
     api<{ game: number; summaries: InningsSummary[] }>(
       `/matches/${encodeURIComponent(id)}/summaries${game ? `?game=${game}` : ''}`,
