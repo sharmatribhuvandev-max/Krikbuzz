@@ -4,7 +4,7 @@ A real-time cricket match centre: live scoreboard, ball-by-ball feed, over predi
 
 **Live:** https://krikbuzzserver-production-5107e489.up.railway.app (the `demo` match is always on; open it on your phone and add it to your Home Screen)
 
-- **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md):** the architecture diagram, plus walkthrough answers on reconnect replay, how the AI is kept from inventing stats, and what breaks first at 100,000 fans.
+- **[ARCHITECTURE.md](ARCHITECTURE.md):** the architecture diagram, data model and trade-offs, plus walkthrough answers on reconnect replay, how the AI is kept from inventing stats, and what breaks first at 100,000 fans.
 - **[docs/DEPLOY.md](docs/DEPLOY.md):** deployment (Railway), every environment variable, and the two-instance stack.
 
 | Requirement | Where |
@@ -19,6 +19,31 @@ A real-time cricket match centre: live scoreboard, ball-by-ball feed, over predi
 | G1 2 instances with Redis | [Realtime](#realtime-websocket-at-wsmatchididsinceseq), [docs/DEPLOY.md](docs/DEPLOY.md) |
 | G2 innings summary | [AI](#ai-commentary-and-ask-the-match) |
 | Bonus: wicket push, offline PWA, voice Ask | [Bonus features](#bonus-features) |
+
+## Test logins
+On the live site, sign in with:
+
+| Role | Email | Password |
+|---|---|---|
+| Fan | `fan@krikbuzz.test` | `KrikbuzzFan#2026` |
+
+Or sign up with any email: new accounts are fans. Locally, any email listed in `ADMIN_EMAILS` (see `.env.example`) becomes an admin when it signs up.
+
+## Feature status
+| Feature | Status | Notes |
+|---|---|---|
+| M1 auth and roles | Done | bcrypt, JWT Bearer, `fan` / `admin` |
+| M2 live feed and scorecard | Done | always-live `demo` match, a ball every 2.2 s, looping |
+| M3 realtime and reconnect replay | Done | `since` replay, exactly-once per connection; load-tested live with 50 fans on 2 instances, 0 gaps, 0 duplicates |
+| M4 predictions and leaderboard | Done | locks at the over's first ball; 10 points exact, 3 for a neighbouring bucket |
+| M5 fan chat | Done | AI moderation with a word-list fallback, rate limit, admin delete |
+| M6 AI commentary and Ask | Done | grounded in match data; numbers checked; template fallback |
+| M7 product quality | Done | mobile-first, loading/error/empty states, accessibility, dark mode |
+| G1 2 instances with Redis | Done | running on Railway with 2 replicas |
+| G2 innings summary | Done | 3 highlights per innings, AI rewrite checked against the data |
+| Wicket push alerts | Done | on iPhone only after "Add to Home Screen" (an iOS rule); Chrome may label frequent alerts as possible spam |
+| Offline PWA | Done | last scorecard offline, catches up on reconnect |
+| Voice Ask | Done | needs a browser with speech recognition (Chrome, Edge, Safari); not Firefox |
 
 ## Stack
 - **API + WebSocket hub:** Node 24, TypeScript, Express, `ws`
@@ -169,7 +194,7 @@ npm run loadtest -- --url https://<your-app>.up.railway.app --clients 50 --durat
 
 Run 4 had fans connected to both Railway replicas. Only the replica holding the leader lock bowled: balls kept coming every 2.3 s, not twice as fast. Redis delivered every ball to the fans on the other replica.
 
-The script corrects for clock offset: it measures the round trip and calibrates against the fastest delivery. The local machine's clock was about 1 s off Railway's. An earlier live run caught one duplicate during a reconnect, which led to the per-connection "last seq sent" check in the hub (see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)).
+The script corrects for clock offset: it measures the round trip and calibrates against the fastest delivery. The local machine's clock was about 1 s off Railway's. An earlier live run caught one duplicate during a reconnect, which led to the per-connection "last seq sent" check in the hub (see [ARCHITECTURE.md](ARCHITECTURE.md)).
 
 Local run (50 fans, 20 s, 10 of them churned):
 ```
@@ -239,3 +264,13 @@ The `demo` match is always live: a fictional 5-over-a-side game, one ball every 
 - Roles are `fan` and `admin`. The server decides the role (emails listed in `ADMIN_EMAILS` become admin); a `role` in the request body is ignored.
 - Every authenticated request re-reads the user from Postgres, so a tampered role claim or a deleted account has no effect.
 - Login gives the same response and timing for an unknown email and a wrong password.
+
+## AI usage log
+**AI inside the product**
+- **Gemini** (Flash-Lite, through its OpenAI-compatible API) writes ball commentary, answers "Ask the match" questions that the match data can't answer directly, rewrites innings summaries and moderates chat. Groq and OpenRouter work too (`LLM_PROVIDER`).
+- Every AI output is checked or has a fallback: answers and summaries may not contain numbers that aren't in the match data, commentary falls back to templates, and moderation falls back to a word list.
+
+**AI used to build it**
+- **Claude Code** (Anthropic's coding assistant) was used throughout as a pair programmer: planning, writing code and tests, docs, and debugging.
+- I set the scope and order of work, set up and deployed Railway (Postgres, Redis, 2 replicas, the Gemini key), tested on my phone, and reported the bugs that were fixed: the offline score not matching, the offline screen flickering, the voice choice, and the footer.
+- Checks on AI-written code: 145 server and 52 web tests, a contract test for every required endpoint, and live load tests. The live load test caught a real duplicate-ball race during reconnect, which was then fixed and covered by a regression test.

@@ -23,11 +23,42 @@ Every instance runs the same image: the REST API, the WebSocket hub, the ball si
 
 - **Postgres is the source of truth.** It stores every ball (with its `seq`), users, predictions, chat, innings summaries and push subscriptions.
 - **Redis is only a notification path.** If a Redis message is lost, nothing is lost: the hub notices the gap in `seq` and reads the missing balls from Postgres.
-- **One instance bowls the `demo` match.** It holds the Postgres advisory lock `krikbuzz:simulator-leader`. If it dies, another instance takes the lock within a second. This failover was tested with 50 connected fans (see [DEPLOY.md](DEPLOY.md)).
+- **One instance bowls the `demo` match.** It holds the Postgres advisory lock `krikbuzz:simulator-leader`. If it dies, another instance takes the lock within a second. This failover was tested with 50 connected fans (see [DEPLOY.md](docs/DEPLOY.md)).
 - **A ball's life:**
   1. The simulator writes the ball in a transaction. The transaction bumps the match's `last_seq`, which keeps seqs gap-free, and scores the over if this ball ends it.
   2. After commit, it publishes the ball. Fans get it from every instance's hub.
   3. Then, off the live path: the commentary worker writes a line for the ball, the wicket notifier sends pushes, and at the end of an innings the summary is built. The feed never waits for any of these.
+
+## Data model
+
+Postgres, created by the numbered migrations in `server/migrations` (run on start under an advisory lock).
+
+| Table | What it holds | Key points |
+|---|---|---|
+| `users` | email, name, bcrypt `password_hash`, `role` (`fan` or `admin`) | email is unique; the role is set by the server from `ADMIN_EMAILS` |
+| `matches` | id, title, teams, status, `overs_per_innings`, `last_seq`, `sim_running`, `sim_interval_ms` | `last_seq` is the per-match counter behind gap-free seqs; the simulator settings live here so every instance sees them |
+| `balls` | one row per delivery: `seq`, `game`, innings, over, ball in over, batter, bowler, runs, extras and type, wicket and kind, `commentary` | primary key `(match_id, seq)`, so "everything after seq N" is one index range scan |
+| `predictions` | user, game, innings, over, `bucket`, then `points` and `over_runs` once the over is scored | unique per user and over (a second try is `409`) |
+| `chat_messages` | user, text (1–280 chars), `status` (`visible`, `blocked`, `deleted`), moderation reason | blocked messages are kept but never shown |
+| `innings_summaries` | the summary JSON (3 highlights, text, its source) per game and innings | unique per innings, so two instances can't write two |
+| `push_subscriptions` | browser push endpoint, keys, match, user | removed when the push service answers 404 or 410 |
+| `app_settings` | key–value, e.g. generated VAPID keys | |
+
+Nothing derived is stored: the scorecard, run rate, batting and bowling figures and the leaderboard are computed from `balls` and `predictions`, so they can never disagree with them.
+
+## Trade-offs
+
+| Decision | Why | What it costs |
+|---|---|---|
+| Postgres is the only source of truth; Redis only fans out | A lost Redis message can't lose a ball: the hub sees the `seq` gap and reads Postgres | every replay reads Postgres; at very large scale it needs a cache (see answer 3) |
+| Redis pub/sub instead of Redis Streams or Kafka | tiny, no consumer groups or retention to run; replay already comes from Postgres | no replay from Redis itself |
+| Simulator leader by Postgres advisory lock | no extra service or coordinator; failover within a second when the lock's connection drops | the simulator shares the API's database connections |
+| One image serves web, API, WebSocket and simulator | one service to deploy and scale | the web app can't be put on a CDN separately without a small change |
+| Scorecard computed from balls by one pure function, used by server and browser | always consistent, easy to test against cricket rules | recomputed per request; cheap at 20 overs, would need caching for long formats |
+| AI off the live path, with templates as the fallback | a slow or failing LLM never delays a ball | commentary may arrive a moment after the ball, or as a plain template line |
+| Ask answers from match data first, the LLM only when needed, and its numbers checked | the AI can't invent stats | some questions get "can't answer" rather than a guess |
+| JWT, but the user is re-read on every request | stateless across instances, yet a role change or deleted account applies at once | one small query per authenticated request |
+| One always-live simulated match | always something to watch and test | no real cricket data feed |
 
 ## Walkthrough answers
 
