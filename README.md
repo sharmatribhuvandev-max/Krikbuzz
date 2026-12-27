@@ -158,13 +158,16 @@ Any OpenAI-compatible provider works. Set `LLM_PROVIDER` to `groq` (the default)
 ```bash
 npm run loadtest -- --url https://<your-app>.up.railway.app --clients 50 --duration 60
 ```
-**Against the live Railway deployment** (Singapore region, one instance, run from India):
+**Against the live Railway deployment** (Singapore region, run from India; runs 1–3 on one instance, run 4 on two):
 
 | Run | Fans | Churned | Every ball to every fan | Gaps / duplicates | Delivery p50 / p99 |
 |---|---|---|---|---|---|
 | 1 | 50 | 10 | 50/50 | 0 / 0 | 132 / 232 ms |
 | 2 | 100 | 50 | 100/100 (151 replayed) | 0 / 0 | 95 / 238 ms |
 | 3 | 100 | 50 | 100/100 (200 replayed) | 0 / 0 | 107 / 253 ms |
+| 4: **2 replicas (G1)** | 50 | 10 | 50/50 (20 replayed) | 0 / 0 | 82 / 194 ms |
+
+Run 4 had fans connected to both Railway replicas. Only the replica holding the leader lock bowled: balls kept coming every 2.3 s, not twice as fast. Redis delivered every ball to the fans on the other replica.
 
 The script corrects for clock offset: it measures the round trip and calibrates against the fastest delivery. The local machine's clock was about 1 s off Railway's. An earlier live run caught one duplicate during a reconnect, which led to the per-connection "last seq sent" check in the hub (see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)).
 
