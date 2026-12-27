@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'r
 import { buildScoreboard } from '../../server/src/cricket/scoreboard';
 import { endpoints, wsBase } from './api';
 import { LiveFeed, type FeedStatus, type ServerMessage, type SocketLike } from './live';
+import { fresher, readSnapshot, writeSnapshot } from './snapshot';
 import type { Ball, MatchInfo } from './types';
 
 interface State {
@@ -58,16 +59,28 @@ export function useMatch(matchId: string) {
     let cancelled = false;
     dispatch({ type: 'reset' });
 
+    // Show the last state seen on this device straight away (instant, and the offline view).
+    const saved = readSnapshot(matchId);
+    if (saved) dispatch({ type: 'loaded', match: saved.match, balls: saved.balls });
+
     (async () => {
       try {
-        const [{ match, scoreboard }, { balls }] = await Promise.all([
-          endpoints.match(matchId),
-          endpoints.currentGameBalls(matchId),
-        ]);
+        let start: { match: MatchInfo; balls: Ball[]; lastSeq: number };
+        try {
+          const [{ match, scoreboard }, { balls }] = await Promise.all([
+            endpoints.match(matchId),
+            endpoints.currentGameBalls(matchId),
+          ]);
+          start = fresher({ match, balls, lastSeq: scoreboard.lastSeq }, saved);
+        } catch (err) {
+          if (!saved) throw err; // nothing to show at all
+          start = { ...saved, lastSeq: saved.balls.at(-1)?.seq ?? 0 };
+        }
         if (cancelled) return;
-        dispatch({ type: 'loaded', match, balls });
+        dispatch({ type: 'loaded', match: start.match, balls: start.balls });
 
-        feed = new LiveFeed(wsBase(), matchId, balls.at(-1)?.seq ?? scoreboard.lastSeq, {
+        // Resumes from the last ball we have, so everything missed offline is replayed.
+        feed = new LiveFeed(wsBase(), matchId, start.lastSeq, {
           createSocket: (url) => new WebSocket(url) as unknown as SocketLike,
           fetchBalls: async (since) => (await endpoints.ballsSince(matchId, since)).balls,
           isOnline: () => navigator.onLine,
@@ -94,6 +107,11 @@ export function useMatch(matchId: string) {
       feed?.stop();
     };
   }, [matchId, reloadKey]);
+
+  // Keep the device snapshot current with every ball (a few KB, written once per ball).
+  useEffect(() => {
+    if (state.match && state.match.id === matchId) writeSnapshot({ match: state.match, balls: state.balls });
+  }, [matchId, state.match, state.balls]);
 
   const scoreboard = useMemo(
     () => (state.match ? buildScoreboard(state.match, state.balls) : null),
