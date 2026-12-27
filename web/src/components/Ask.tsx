@@ -1,6 +1,6 @@
 import { useRef, useState, type FormEvent } from 'react';
 import { endpoints } from '../api';
-import { speak, useVoiceInput } from '../voice';
+import { pickVoice, savedVoice, saveVoice, speak, useVoiceInput, useVoices } from '../voice';
 import { errorText } from './common';
 
 export const SUGGESTIONS = ['Who is the top scorer?', "What's the score?", 'Who is the best bowler?', 'What do they need to win?', "Who's batting?"];
@@ -116,6 +116,7 @@ export function AskPanel({ matchId }: { matchId: string }) {
       <p className="voice-status" role="status" aria-live="polite">
         {voice.listening ? 'Listening… ask your question.' : voice.error}
       </p>
+      {voice.supported && <AnswerVoice />}
       <div className="suggestions" aria-label="Suggested questions">
         {SUGGESTIONS.map((s) => (
           <button key={s} type="button" className="suggestion" onClick={() => void ask(s)} disabled={busy}>
@@ -124,6 +125,36 @@ export function AskPanel({ matchId }: { matchId: string }) {
         ))}
       </div>
       <AskHistory items={items} />
+    </div>
+  );
+}
+
+/** Which voice reads answers aloud: automatic (a male voice where available) or the fan's pick. */
+function AnswerVoice() {
+  const voices = useVoices();
+  const [choice, setChoice] = useState<string | null>(() => savedVoice());
+  if (voices.length === 0) return null;
+  const auto = pickVoice(voices).voice;
+  return (
+    <div className="answer-voice">
+      <label htmlFor="answer-voice">Answer voice</label>
+      <select
+        id="answer-voice"
+        value={choice ?? ''}
+        onChange={(e) => {
+          const name = e.target.value || null;
+          setChoice(name);
+          saveVoice(name);
+          speak('Hello! I will read your answers in this voice.');
+        }}
+      >
+        <option value="">Automatic{auto ? ` (${auto.name})` : ''}</option>
+        {voices.map((v) => (
+          <option key={v.voiceURI || v.name} value={v.name}>
+            {v.name} · {v.lang}
+          </option>
+        ))}
+      </select>
     </div>
   );
 }

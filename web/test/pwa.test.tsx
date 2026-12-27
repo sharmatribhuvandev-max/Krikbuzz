@@ -4,7 +4,7 @@ import { renderToString } from 'react-dom/server';
 import { AskPanel } from '../src/components/Ask';
 import { base64UrlToBytes, pushSupport } from '../src/push';
 import { parseAlert, strategyFor } from '../src/sw-routes';
-import { speechRecognition, voiceErrorText } from '../src/voice';
+import { englishVoices, isLikelyMale, pickVoice, speechRecognition, voiceErrorText } from '../src/voice';
 
 const origin = 'https://krikbuzz.example';
 const get = (path: string, mode?: string) => strategyFor({ method: 'GET', url: origin + path, mode }, origin);
@@ -91,5 +91,31 @@ describe('voice Ask', () => {
     } finally {
       delete g.webkitSpeechRecognition;
     }
+  });
+});
+
+describe('answer voice', () => {
+  const v = (name: string, lang: string, voiceURI = name) => ({ name, lang, voiceURI });
+
+  it('prefers a male Indian English voice, then other male English voices', () => {
+    const desktop = [v('Google US English', 'en-US'), v('Google UK English Female', 'en-GB'), v('Google UK English Male', 'en-GB'), v('Microsoft Ravi - English (India)', 'en-IN'), v('Microsoft Heera - English (India)', 'en-IN')];
+    assert.equal(pickVoice(desktop).voice?.name, 'Microsoft Ravi - English (India)');
+    assert.equal(pickVoice(desktop.filter((x) => !x.name.includes('Ravi'))).voice?.name, 'Google UK English Male');
+    const android = [v('English India', 'en-IN', 'en-in-x-ahp-local'), v('English India', 'en_IN', 'en-in-x-end-network')];
+    assert.equal(pickVoice(android).voice?.voiceURI, 'en-in-x-end-network');
+  });
+
+  it("never mistakes a female voice for male, and deepens the default when there's no male voice", () => {
+    assert.ok(!isLikelyMale(v('Google UK English Female', 'en-GB')));
+    const onlyFemale = [v('Samantha', 'en-US'), v('Veena', 'en-IN')];
+    assert.deepEqual(pickVoice(onlyFemale), { voice: onlyFemale[1], deepen: true });
+    assert.deepEqual(pickVoice([]), { voice: null, deepen: true });
+  });
+
+  it("honours the fan's own pick, and lists English voices Indian first", () => {
+    const voices = [v('Alex', 'en-US'), v('Veena', 'en-IN'), v('Thomas', 'fr-FR')];
+    assert.equal(pickVoice(voices, 'Veena').voice?.name, 'Veena');
+    assert.equal(pickVoice(voices, 'Gone from this phone').voice?.name, 'Alex');
+    assert.deepEqual(englishVoices(voices).map((x) => x.name), ['Veena', 'Alex']);
   });
 });
