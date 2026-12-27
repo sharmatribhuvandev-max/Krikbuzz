@@ -5,6 +5,7 @@ import type { FeedStatus } from '../live';
 import type { Ball, BatterLine, InningsScore, MatchInfo, Scoreboard } from '../types';
 import { useMatch } from '../useMatch';
 import { InningsSummaries, useSummaries } from './Summaries';
+import { useShownStatus } from '../shownStatus';
 import { WicketAlerts } from './WicketAlerts';
 import { AdminBar } from './AdminBar';
 import { AskPanel } from './Ask';
@@ -37,6 +38,7 @@ export function MatchView({ matchId }: { matchId: string }) {
     if (activeTab.current !== 'chat') setUnread((u) => u + n);
   }, []);
 
+  const shownStatus = useShownStatus(m.status);
   const game = m.scoreboard?.game ?? 1;
   const summaries = useSummaries(matchId, game, m.subscribe);
 
@@ -89,7 +91,7 @@ export function MatchView({ matchId }: { matchId: string }) {
         match={m.match}
         scoreboard={m.scoreboard}
         balls={m.balls}
-        status={m.status}
+        status={shownStatus}
         panels={tabs}
         actions={<WicketAlerts matchId={matchId} />}
       />

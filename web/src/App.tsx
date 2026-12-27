@@ -62,6 +62,7 @@ function Screens() {
         {route.view === 'match' && <MatchView matchId={route.matchId} />}
         {route.view !== 'match' && <AuthForm mode={route.view} onDone={goHome} />}
       </main>
+      <footer className="build">Krikbuzz Live · build {__BUILD__}</footer>
     </>
   );
 }

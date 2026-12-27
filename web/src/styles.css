@@ -926,9 +926,9 @@ button:disabled {
   background: var(--wicket);
   border-color: var(--wicket);
   color: #fff;
-  animation: pulse 1.2s ease-in-out infinite;
+  animation: mic-pulse 1.2s ease-in-out infinite;
 }
-@keyframes pulse {
+@keyframes mic-pulse {
   50% {
     box-shadow: 0 0 0 8px rgb(192 38 45 / 0.18);
   }
@@ -947,4 +947,11 @@ button:disabled {
 .voice-status:empty {
   margin: 0;
   min-height: 0;
+}
+
+.build {
+  text-align: center;
+  font-size: 0.7rem;
+  color: var(--muted);
+  padding: 8px 0 24px;
 }

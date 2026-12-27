@@ -39,7 +39,7 @@ const options = {
   jsx: 'automatic',
   sourcemap: true,
   minify: !watch,
-  define: { 'process.env.NODE_ENV': JSON.stringify(watch ? 'development' : 'production') },
+  define: { 'process.env.NODE_ENV': JSON.stringify(watch ? 'development' : 'production'), __BUILD__: JSON.stringify(build) },
   logLevel: 'info',
   plugins: [{ name: 'html', setup: (b) => b.onEnd(() => writeHtml()) }],
 };
