@@ -64,7 +64,7 @@ Nothing derived is stored: the scorecard, run rate, batting and bowling figures 
 
 ### 1. How does a reconnecting fan get the balls they missed?
 
-The client remembers the last `seq` it applied and reconnects with `/ws?matchId=demo&since=<seq>`. On the server ([hub.ts](../server/src/realtime/hub.ts)):
+The client remembers the last `seq` it applied and reconnects with `/ws?matchId=demo&since=<seq>`. On the server ([hub.ts](server/src/realtime/hub.ts)):
 
 1. **The fan is registered before anything is read**, so live balls are **buffered** for it from that moment.
 2. **Replay.** Every stored ball with `seq > since` is streamed from Postgres in pages of 1000, in order.
@@ -72,9 +72,9 @@ The client remembers the last `seq` it applied and reconnects with `/ws?matchId=
 
 Each connection remembers the highest `seq` it has been sent, and the hub never sends a ball at or below it. So a ball that shows up both in the replay and in the buffer (or as a late live event) goes out once. **Every ball arrives exactly once, in order.**
 
-That last rule came from load-testing the live deployment. A ball can be committed, then read by a fan's replay, while its live event is still in transit through Redis. If the fan went live in those few milliseconds, the late event was sent too. A regression test reproduces that race (`doesn't resend a replayed ball…` in [realtime.test.ts](../server/test/realtime.test.ts)).
+That last rule came from load-testing the live deployment. A ball can be committed, then read by a fan's replay, while its live event is still in transit through Redis. If the fan went live in those few milliseconds, the late event was sent too. A regression test reproduces that race (`doesn't resend a replayed ball…` in [realtime.test.ts](server/test/realtime.test.ts)).
 
-**The client** ([live.ts](../web/src/live.ts)) adds the mobile-network part:
+**The client** ([live.ts](web/src/live.ts)) adds the mobile-network part:
 - it reconnects with exponential backoff and jitter (0.5 s → 10 s), so 100k phones don't come back in lockstep;
 - it pings every 20 s and treats 45 s of silence as a dead socket;
 - it abandons a socket that hasn't opened within 8 s, which happens behind a proxy whose upstream died;
@@ -89,7 +89,7 @@ The model never computes or recalls a number. **Code computes every number from 
 | Feature | What the model sees | What is checked before a fan sees it | Fallback |
 |---|---|---|---|
 | Commentary (one line per ball) | Only that delivery: batter, bowler, runs, extras, wicket | One line. **No number that isn't in the ball.** Agrees with the outcome: a six says six, a wicket says out, a non-wicket never claims one. | Factual template |
-| Ask the match | A fact sheet built by code from the current game ([facts.ts](../server/src/ai/facts.ts)) | The common questions (top scorer, score, best bowler, target, who's batting…) are **answered by code, not the model**. Careers, records, other matches and forecasts are **refused before any model call**. An LLM reply must say `CANNOT_ANSWER` when the facts don't cover the question, and **any number not in the fact sheet replaces the answer with a refusal**. The question goes in `<question>` tags, as untrusted text. | Refusal |
+| Ask the match | A fact sheet built by code from the current game ([facts.ts](server/src/ai/facts.ts)) | The common questions (top scorer, score, best bowler, target, who's batting…) are **answered by code, not the model**. Careers, records, other matches and forecasts are **refused before any model call**. An LLM reply must say `CANNOT_ANSWER` when the facts don't cover the question, and **any number not in the fact sheet replaces the answer with a refusal**. The question goes in `<question>` tags, as untrusted text. | Refusal |
 | Innings summary | Three highlight lines code already wrote: top scorer, best bowler, most expensive over | A rewrite may **add no number** and must **keep every player and team name**. Checked line by line. | That line's template |
 | Chat moderation | The message | Normalised rules run first (leetspeak, spacing, wildcards); the model is a second layer | Rules only; fails open if the model is down |
 
@@ -102,7 +102,7 @@ Every model call has a hard timeout and backs off after a provider 429, so the A
 
 **Measured so far:** 100 concurrent fans on one Railway instance (2 vCPU, 1 GB) at about 250 ms p99. **Everything below about 100k is reasoning from this code, not a measurement.** Ranked by what fails first:
 
-1. **Chat fan-out.** Every accepted message goes to every fan of the match ([routes/chat.ts](../server/src/routes/chat.ts) → hub), which is O(messages × fans). At 100k fans, even 1% chatting at the allowed 5 messages per 10 s is about 500 messages/s × 100k sockets = **50 million socket writes per second**. That's long before balls (one per 2 s) are a problem.
+1. **Chat fan-out.** Every accepted message goes to every fan of the match ([routes/chat.ts](server/src/routes/chat.ts) → hub), which is O(messages × fans). At 100k fans, even 1% chatting at the allowed 5 messages per 10 s is about 500 messages/s × 100k sockets = **50 million socket writes per second**. That's long before balls (one per 2 s) are a problem.
    **Fix:** split chat into rooms of about 1,000 fans, show a sample of the rest, and switch on slow mode during peaks. Balls and scores stay a single broadcast.
 2. **Reconnect storms hitting Postgres.** A deploy or network blip makes every fan reconnect with `since`, and each reconnect is a `getLastSeq` plus a replay query. The pool is 20 connections per instance, so 100k reconnects queue for seconds even with jittered backoff.
    **Fix:** keep the current game's balls in a per-instance memory ring (they're tiny and append-only) and replay from it. Postgres is then only needed for a fan more than a game behind.
