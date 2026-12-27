@@ -1,13 +1,23 @@
 import { useEffect, useState } from 'react';
 import { AuthProvider, useAuth } from './auth';
 import { AuthForm } from './components/AuthForm';
+import { Footer } from './components/Footer';
+import { AboutPage, PrivacyPage } from './components/InfoPages';
 import { MatchView } from './components/MatchView';
 
-type Route = { view: 'match'; matchId: string } | { view: 'login' } | { view: 'signup' };
+export type Route =
+  | { view: 'match'; matchId: string }
+  | { view: 'login' }
+  | { view: 'signup' }
+  | { view: 'about'; section?: string }
+  | { view: 'privacy' };
 
-function parseRoute(hash: string): Route {
+export function parseRoute(hash: string): Route {
   if (hash === '#/login') return { view: 'login' };
   if (hash === '#/signup') return { view: 'signup' };
+  if (hash === '#/privacy') return { view: 'privacy' };
+  if (hash === '#/about') return { view: 'about' };
+  if (hash === '#/about/scoring') return { view: 'about', section: 'scoring' };
   const m = /^#\/match\/([\w-]+)/.exec(hash);
   return { view: 'match', matchId: m?.[1] ?? 'demo' };
 }
@@ -60,9 +70,11 @@ function Screens() {
       <Header />
       <main id="main" tabIndex={-1}>
         {route.view === 'match' && <MatchView matchId={route.matchId} />}
-        {route.view !== 'match' && <AuthForm mode={route.view} onDone={goHome} />}
+        {(route.view === 'login' || route.view === 'signup') && <AuthForm mode={route.view} onDone={goHome} />}
+        {route.view === 'about' && <AboutPage section={route.section} />}
+        {route.view === 'privacy' && <PrivacyPage />}
       </main>
-      <footer className="build">Krikbuzz Live · build {__BUILD__}</footer>
+      <Footer />
     </>
   );
 }

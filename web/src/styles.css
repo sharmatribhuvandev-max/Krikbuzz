@@ -949,11 +949,100 @@ button:disabled {
   min-height: 0;
 }
 
-.build {
-  text-align: center;
-  font-size: 0.7rem;
+/* Site footer */
+.site-footer {
+  margin: 24px auto 0;
+  padding: 20px 16px calc(28px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--line);
+  max-width: 720px;
+  display: grid;
+  gap: 14px;
+  font-size: 0.85rem;
   color: var(--muted);
-  padding: 8px 0 24px;
+}
+.footer-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.footer-brand img {
+  border-radius: 8px;
+}
+.footer-name {
+  margin: 0;
+  font-size: 1rem;
+  color: var(--ink);
+}
+.footer-name b {
+  color: var(--wicket);
+}
+.footer-tagline {
+  margin: 2px 0 0;
+}
+.install-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 8px 16px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--brand);
+  color: #fff;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.install-help {
+  margin: 8px 0 0;
+}
+.footer-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+}
+.footer-links a {
+  color: var(--ink);
+  text-decoration: none;
+  padding: 4px 0;
+}
+.footer-links a:hover,
+.footer-links a:focus-visible {
+  text-decoration: underline;
+}
+.footer-legal {
+  margin: 0;
+  font-size: 0.75rem;
+  line-height: 1.5;
+}
+
+/* About and Privacy */
+.info-page h1 {
+  font-size: 1.35rem;
+  margin: 8px 0 12px;
+}
+.info-page h1:focus {
+  outline: none;
+}
+.info-page h2 {
+  font-size: 1rem;
+  margin: 20px 0 6px;
+}
+.info-page p,
+.info-page li {
+  line-height: 1.55;
+}
+.info-page ul {
+  padding-left: 1.2rem;
+  margin: 0;
+}
+.info-page .back {
+  font-size: 0.85rem;
+  color: var(--muted);
+  text-decoration: none;
+}
+#scoring {
+  scroll-margin-top: 72px;
 }
 
 .answer-voice {
