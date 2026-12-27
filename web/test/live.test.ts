@@ -129,6 +129,29 @@ describe('LiveFeed', () => {
     assert.equal(t.sockets.length, 2);
   });
 
+  it("stays 'offline' without flickering while the device has no network, retrying only every 30 s", () => {
+    const net = { online: false };
+    const t = setup(5, net);
+    t.feed.start();
+    for (let i = 0; i < 4; i++) {
+      t.sockets.at(-1)!.close(); // each attempt fails while offline
+      mock.timers.tick(29_999);
+      const before = t.sockets.length;
+      mock.timers.tick(1);
+      assert.equal(t.sockets.length, before + 1, 'retried after 30 s');
+    }
+    assert.ok(!t.statuses.includes('reconnecting'), `status flipped: ${t.statuses.join(' > ')}`);
+    assert.equal(t.feed.status, 'offline');
+
+    // Network back: the 'online' event reconnects at once (opened offline, so it never
+    // connected: 'connecting', no longer 'offline').
+    net.online = true;
+    t.sockets.at(-1)!.close();
+    t.feed.reconnectNow();
+    assert.equal(t.feed.status, 'connecting');
+    assert.match(t.sockets.at(-1)!.url, /since=5$/);
+  });
+
   it('forwards non-ball messages in order with balls, and pings to keep the socket alive', async () => {
     const t = setup(0);
     t.feed.start();

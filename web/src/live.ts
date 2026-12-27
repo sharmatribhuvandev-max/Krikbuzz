@@ -31,6 +31,8 @@ const HEARTBEAT_MS = 20_000;
 const STALE_MS = 45_000;
 /** Give up on a socket that hasn't opened by then (a proxy hanging on a dead upstream, a captive portal). */
 const CONNECT_TIMEOUT_MS = 8_000;
+/** With no network, the 'online' event reconnects at once; this slow retry is only a safety net. */
+const OFFLINE_RETRY_MS = 30_000;
 
 /**
  * A reconnecting, gap-free ball stream.
@@ -101,7 +103,10 @@ export class LiveFeed {
 
   private connect() {
     this.reconnectTimer = null;
-    this.setStatus(this.attempt === 0 && this.lastHeard === 0 ? 'connecting' : 'reconnecting');
+    // Offline stays 'offline' through retries: flipping to 'reconnecting' and back on every
+    // attempt made the screen jump.
+    const online = this.deps.isOnline?.() ?? true;
+    this.setStatus(!online ? 'offline' : this.attempt === 0 && this.lastHeard === 0 ? 'connecting' : 'reconnecting');
     const url = `${this.baseUrl}/ws?matchId=${encodeURIComponent(this.matchId)}&since=${this.lastSeq}`;
     const socket = this.deps.createSocket(url);
     this.socket = socket;
@@ -171,7 +176,7 @@ export class LiveFeed {
     if (this.stopped) return;
     const online = this.deps.isOnline?.() ?? true;
     this.setStatus(online ? 'reconnecting' : 'offline');
-    const base = Math.min(10_000, 500 * 2 ** this.attempt);
+    const base = online ? Math.min(10_000, 500 * 2 ** this.attempt) : OFFLINE_RETRY_MS;
     const jitter = 0.5 + (this.deps.random ?? Math.random)() / 2;
     this.attempt++;
     this.reconnectTimer = setTimeout(() => this.connect(), base * jitter);
